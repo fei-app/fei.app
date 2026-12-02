@@ -1,8 +1,7 @@
-package com.marinov.openfei.background
+package com.marinov.openfei.data
 
 import android.content.Context
 import androidx.core.content.edit
-import com.marinov.openfei.data.ProvaCalendario
 
 /**
  * ★ Eventos/tarefas ignorados pelo usuário.
