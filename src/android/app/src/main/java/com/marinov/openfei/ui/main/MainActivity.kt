@@ -202,30 +202,67 @@ class MainActivity : AppCompatActivity() {
         }.onFailure { Log.w(TAG, "Falha ao re-inflar fragmento na rotação", it) }
     }
 
+    /**
+     * ★ FIX: re-resolve o fragmento REALMENTE visível no FragmentManager.
+     * O currentFragment pode estar stale (ex.: MateriadeProva se fechou via
+     * popBackStack e a Main não foi avisada). Confiar nele fazia a rotação
+     * cair no ramo de "pop" e NÃO re-inflar o calendário já visível.
+     */
     private fun aoMudarModoLayout(tabletAgora: Boolean) {
-        val frag = currentFragment ?: return
-        when {
-            // Tela cheia (portrait) → painel lateral (land): volta ao calendário.
-            frag is MateriadeProva && tabletAgora -> {
-                supportFragmentManager.popBackStackImmediate()
-                currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+        val real = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            ?: currentFragment ?: return
+        currentFragment = real
+        when (// Detalhe em tela cheia → volta ao calendário e re-infla no novo modo.
+            real) {
+            is MateriadeProva if tabletAgora -> {
+                if (supportFragmentManager.backStackEntryCount > 0) {
+                    supportFragmentManager.popBackStackImmediate()
+                }
+                val cal = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+                currentFragment = cal
                 currentFragmentId = R.id.option_calendario_provas
+                if (cal is CalendarioProvas) {
+                    cal.reinflandoPorRotacao = true
+                    recriarViewDoFragmento(cal)
+                }
                 updateMenuSelection(currentFragmentId)
                 updateRefreshLayoutState()
             }
-            frag is WebViewFragment -> Unit
-            frag is BoletosFragment || frag is MoreFragment -> Unit
-            // ★ Calendário: re-infla e, se for land→portrait com detalhe aberto,
-            //   promove o detalhe a tela cheia EXPLICITAMENTE (sem post órfão).
-            frag is CalendarioProvas -> {
-                frag.reinflandoPorRotacao = true
-                recriarViewDoFragmento(frag)
+
+            is WebViewFragment -> Unit
+            is BoletosFragment, is MoreFragment -> Unit
+            // Calendário visível: SEMPRE re-infla (portrait↔tablet/land).
+            is CalendarioProvas -> {
+                currentFragmentId = R.id.option_calendario_provas
+                real.reinflandoPorRotacao = true
+                recriarViewDoFragmento(real)
                 if (!tabletAgora) {
-                    frag.criarDetalheFullscreen()?.let { openCustomFragment(it) }
+                    real.criarDetalheFullscreen()?.let { openCustomFragment(it) }
                 }
+                updateMenuSelection(currentFragmentId)
+                updateRefreshLayoutState()
             }
-            else -> recriarViewDoFragmento(frag)
+
+            else -> recriarViewDoFragmento(real)
         }
+    }
+
+    /**
+     * ★ Fechamento do detalhe em tela cheia (chamado pelo MateriadeProva ao
+     * ignorar/restaurar). Pop SÍNCRONO + ressincroniza o estado da Main, para
+     * que a rotação seguinte encontre o CalendarioProvas como fragmento atual.
+     */
+    fun fecharDetalheFullscreen() {
+        if (isFinishing || isDestroyed) return
+        if (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate()
+        }
+        currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+        currentFragmentId =
+            if (currentFragment is CalendarioProvas) R.id.option_calendario_provas else View.NO_ID
+        updateMenuSelection(currentFragmentId)
+        updateRefreshLayoutState()
+        showBottomNavigation()
     }
 
     override fun onRequestPermissionsResult(
@@ -543,8 +580,10 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION") clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-                @Suppress("DEPRECATION") statusBarColor = Color.BLACK
-                @Suppress("DEPRECATION") navigationBarColor = Color.BLACK
+                @Suppress("DEPRECATION")
+                statusBarColor = Color.BLACK
+                @Suppress("DEPRECATION")
+                navigationBarColor = Color.BLACK
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     @Suppress("DEPRECATION")
                     decorView.systemUiVisibility =
@@ -564,7 +603,8 @@ class MainActivity : AppCompatActivity() {
             flags = if (isDarkMode) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
             else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1)
                 flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags
-            @Suppress("DEPRECATION") window.decorView.systemUiVisibility = flags
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
         }
         if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             @Suppress("DEPRECATION")

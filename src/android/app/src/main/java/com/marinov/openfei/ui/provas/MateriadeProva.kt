@@ -1,6 +1,7 @@
 package com.marinov.openfei.ui.provas
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Paint
 import android.os.Build
@@ -100,37 +101,28 @@ class MateriadeProva : Fragment() {
         }, 100)
     }
 
-    /**
-     * ★ FIX DO CRASH: o texto do Toast é resolvido ANTES de fechar o fragmento.
-     * Na horizontal, cal.aoIgnorarEvento() remove este fragmento com
-     * commitNowAllowingStateLoss() (síncrono) → depois disso getString()
-     * chamaria requireContext() num fragmento já desanexado e crasharia.
-     * Usamos applicationContext (sobrevive ao fragmento) para o Toast.
-     */
     private fun aoClicarIgnorar() {
         if (ignoreKey.isEmpty() || !isAdded) return
         val ctx = requireContext().applicationContext
         val jaIgnorado = IgnoredEvents.isIgnoredKey(ctx, ignoreKey)
-
-        // Resolve a mensagem ENQUANTO o fragmento ainda está attached.
         val mensagem = getString(
             if (jaIgnorado) R.string.evento_restaurado_sucesso
             else R.string.evento_ignorado_sucesso
         )
-
         if (jaIgnorado) IgnoredEvents.unignoreKey(ctx, ignoreKey)
         else IgnoredEvents.ignoreKey(ctx, ignoreKey)
 
-        // Rebuild da agenda do sistema em background.
         CalendarSyncManager.requestSync(ctx, fetchOnline = false, force = true)
 
         val cal = parentFragment as? CalendarioProvas
         if (cal != null) {
-            cal.aoIgnorarEvento()                 // painel: fecha e atualiza a lista
+            cal.aoIgnorarEvento()                      // painel lateral
         } else {
-            parentFragmentManager.popBackStack()  // tela cheia: volta ao calendário
+            // ★ Tela cheia: fecha via MainActivity (pop síncrono + estado coerente),
+            //   para que a rotação seguinte re-infla o calendário corretamente.
+            (activity as? MainActivity)?.fecharDetalheFullscreen()
+                ?: parentFragmentManager.popBackStack()
         }
-
         Toast.makeText(ctx, mensagem, Toast.LENGTH_SHORT).show()
     }
 
@@ -169,6 +161,7 @@ class MateriadeProva : Fragment() {
         } catch (_: Exception) { emptyList() }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun exibirAnexos() {
         containerAnexos.removeAllViews()
         if (tipoProva != "Moodle" || anexos.isEmpty()) {
@@ -210,7 +203,7 @@ class MateriadeProva : Fragment() {
     private var anexoPendente: Pair<AnexoMoodle, View>? = null
     private val storagePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            anexoPendente?.let { (anexo, item) -> baixarEAbrirAnexo(anexo, item) }
+            anexoPendente?.let { [anexo, item] -> baixarEAbrirAnexo(anexo, item) }
             anexoPendente = null
         }
 

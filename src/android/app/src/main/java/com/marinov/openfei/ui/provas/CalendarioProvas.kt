@@ -58,6 +58,14 @@ class CalendarioProvas : Fragment() {
     private var provaAberta: ProvaCalendario? = null
     var reinflandoPorRotacao = false
 
+    /**
+     * ★ Estado explícito de loading. Enquanto true, NENHUMA mensagem de
+     * "sem provas" / "sem dados" nem a lista podem aparecer — só o spinner.
+     * Antes, aplicarFiltros() revelava o texto de vazio se o usuário trocasse
+     * o mês/filtro durante o carregamento.
+     */
+    private var carregando = false
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View = inflater.inflate(R.layout.fragment_provas_calendar, container, false)
@@ -153,7 +161,7 @@ class CalendarioProvas : Fragment() {
         removerFilhoDoPainel()
     }
 
-    /** ★ Chamado pelo MateriadeProva (painel) após ignorar/restaurar. */
+    /** Chamado pelo MateriadeProva (painel) após ignorar/restaurar. */
     fun aoIgnorarEvento() {
         provaAberta = null
         removerFilhoDoPainel()
@@ -239,11 +247,11 @@ class CalendarioProvas : Fragment() {
     private suspend fun atualizarProvasOnline() {
         try {
             val provasFEI = try { CalendarioRepository.obterProvasFEI(true) }
-            catch (e: SessionExpiredException) { CalendarioRepository.obterProvasFEICache() }
-            catch (e: Exception) { CalendarioRepository.obterProvasFEICache() }
+            catch (_: SessionExpiredException) { CalendarioRepository.obterProvasFEICache() }
+            catch (_: Exception) { CalendarioRepository.obterProvasFEICache() }
             val eventosMoodle = try { CalendarioRepository.obterEventosMoodle(true) }
-            catch (e: SessionExpiredException) { CalendarioRepository.obterEventosMoodleCache() }
-            catch (e: Exception) { CalendarioRepository.obterEventosMoodleCache() }
+            catch (_: SessionExpiredException) { CalendarioRepository.obterEventosMoodleCache() }
+            catch (_: Exception) { CalendarioRepository.obterEventosMoodleCache() }
             if (!isAdded) return
             val mudou = provasFEI != todasProvasFEI || eventosMoodle != todosEventosMoodle
             todasProvasFEI = provasFEI
@@ -257,10 +265,11 @@ class CalendarioProvas : Fragment() {
             if (!isAdded) return
             exibirBarraOffline()
             if (todasProvasFEI.isEmpty() && todosEventosMoodle.isEmpty()) exibirSemDados()
+            else { exibirConteudo(); aplicarFiltros() }
         }
     }
 
-    /** ★ Agora em background real (não depende da Activity). */
+    /** Em background real (não depende da Activity). */
     private fun sincronizarAgendaSeNecessario(force: Boolean) {
         val ctx = context?.applicationContext ?: return
         CalendarSyncManager.requestSync(ctx, fetchOnline = false, force = force)
@@ -290,9 +299,21 @@ class CalendarioProvas : Fragment() {
                 }
             }
         adapter.updateData(lista)
-        if (lista.isEmpty()) { txtSemProvas.visibility = View.VISIBLE; recyclerProvas.visibility = View.GONE }
-        else {
-            txtSemProvas.visibility = View.GONE; recyclerProvas.visibility = View.VISIBLE
+
+        // ★ Loading na tela: só o spinner. Nada de lista nem de mensagem de vazio.
+        if (carregando) {
+            recyclerProvas.visibility = View.GONE
+            txtSemProvas.visibility = View.GONE
+            txtSemDados.visibility = View.GONE
+            return
+        }
+
+        if (lista.isEmpty()) {
+            txtSemProvas.visibility = View.VISIBLE
+            recyclerProvas.visibility = View.GONE
+        } else {
+            txtSemProvas.visibility = View.GONE
+            recyclerProvas.visibility = View.VISIBLE
             if (shouldResetScroll) { recyclerProvas.scrollToPosition(0); shouldResetScroll = false }
         }
     }
@@ -314,22 +335,42 @@ class CalendarioProvas : Fragment() {
         }
     } catch (_: Exception) { Long.MAX_VALUE }
 
+    // ------------------------------------------------------------------
+    // Estados de tela (mutuamente exclusivos)
+    // ------------------------------------------------------------------
+
     private fun exibirCarregando() {
-        progressBar.visibility = View.VISIBLE; recyclerProvas.visibility = View.GONE
-        txtSemProvas.visibility = View.GONE; txtSemDados.visibility = View.GONE
+        carregando = true
+        progressBar.visibility = View.VISIBLE
+        recyclerProvas.visibility = View.GONE
+        txtSemProvas.visibility = View.GONE
+        txtSemDados.visibility = View.GONE
     }
+
     private fun exibirConteudo() {
-        progressBar.visibility = View.GONE; recyclerProvas.visibility = View.VISIBLE
-        txtSemProvas.visibility = View.GONE; txtSemDados.visibility = View.GONE
+        carregando = false
+        progressBar.visibility = View.GONE
+        recyclerProvas.visibility = View.VISIBLE
+        txtSemProvas.visibility = View.GONE
+        txtSemDados.visibility = View.GONE
     }
+
     private fun exibirMensagemSemProvas() {
-        progressBar.visibility = View.GONE; recyclerProvas.visibility = View.GONE
-        txtSemProvas.visibility = View.VISIBLE; txtSemDados.visibility = View.GONE
+        carregando = false
+        progressBar.visibility = View.GONE
+        recyclerProvas.visibility = View.GONE
+        txtSemProvas.visibility = View.VISIBLE
+        txtSemDados.visibility = View.GONE
     }
+
     private fun exibirSemDados() {
-        progressBar.visibility = View.GONE; recyclerProvas.visibility = View.GONE
-        txtSemProvas.visibility = View.GONE; txtSemDados.visibility = View.VISIBLE
+        carregando = false
+        progressBar.visibility = View.GONE
+        recyclerProvas.visibility = View.GONE
+        txtSemProvas.visibility = View.GONE
+        txtSemDados.visibility = View.VISIBLE
     }
+
     private fun exibirBarraOffline() { barOffline.visibility = View.VISIBLE }
     private fun esconderBarraOffline() { barOffline.visibility = View.GONE }
 
@@ -342,7 +383,8 @@ class CalendarioProvas : Fragment() {
         fun updateData(newItems: List<ProvaCalendario>) { items = newItems; notifyDataSetChanged() }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_prova_calendario, parent, false)
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_prova_calendario, parent, false)
             return ViewHolder(view)
         }
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
