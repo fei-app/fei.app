@@ -52,8 +52,6 @@
 -keep class com.marinov.openfei.data.ProvaCalendario { *; }
 -keep class com.marinov.openfei.data.AnexoMoodle { *; }
 -keep class com.marinov.openfei.data.Boleto { *; }
--keep class com.marinov.openfei.data.CarouselItem { *; }
-
 # ---------- Gson: TypeToken ----------
 # O app usa "object : TypeToken<List<T>>() {}" em vários pontos.
 # Keep forte nas subclasses evita o bug clássico do R8 full mode
@@ -79,14 +77,6 @@
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
-
-# ---------- Glide ----------
--keep public class * implements com.bumptech.glide.module.GlideModule
--keep class * extends com.bumptech.glide.module.AppGlideModule { <init>(...); }
--keep public enum com.bumptech.glide.load.resource.bitmap.ImageHeaderParser$** {
-    **[] $VALUES;
-    public *;
-}
 
 # ---------- Tink / EncryptedSharedPreferences ----------
 -dontwarn com.google.errorprone.annotations.**
