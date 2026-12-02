@@ -23,7 +23,7 @@ char* openfei_fetch_aulas(void);
 char* openfei_fetch_perfil(void);
 char* openfei_fetch_provas_fei(void);
 char* openfei_fetch_boletos(void);
-char* openfei_fetch_carousel(void);
+
 char* openfei_download_boleto(
         const char* titulo_id,
         const char* vencimento,
@@ -32,6 +32,7 @@ char* openfei_download_boleto(
 
 /* ---------------- Moodle ---------------- */
 char* openfei_fetch_eventos_moodle(const char* user, const char* pass);
+
 char* openfei_download_anexo_moodle(
         const char* user,
         const char* pass,

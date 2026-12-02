@@ -77,13 +77,6 @@ pub struct Boleto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct CarouselItem {
-    pub image_url: Option<String>,
-    pub link_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 pub struct CookieRecord {
     pub origin: String,
     pub cookie_line: String,

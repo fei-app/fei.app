@@ -24,7 +24,6 @@
             app:menu="@menu/top_app_bar_menu"
             app:buttonGravity="center_vertical"
             app:contentInsetStartWithNavigation="0dp" />
-
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout
@@ -38,17 +37,27 @@
             android:orientation="horizontal"
             tools:ignore="UselessParent">
 
-            <!-- Navigation Rail para tablets -->
-            <com.google.android.material.navigationrail.NavigationRailView
-                android:id="@+id/navigation_rail"
-                style="@style/Widget.FEI.NavigationRailView"
+            <!-- ★ NavigationRail dentro de ScrollView: em telefones com pouca
+                 altura vertical, o usuário rola para ver todas as opções. -->
+            <ScrollView
+                android:id="@+id/navigation_rail_container"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:visibility="gone"
-                app:menu="@menu/bottom_nav_menu"
-                app:labelVisibilityMode="labeled"
-                android:background="@color/fundocartao"
-                tools:ignore="VisualLintBottomNav" />
+                android:fillViewport="false"
+                android:overScrollMode="never"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <com.google.android.material.navigationrail.NavigationRailView
+                    android:id="@+id/navigation_rail"
+                    style="@style/Widget.FEI.NavigationRailView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:menu="@menu/bottom_nav_menu"
+                    app:labelVisibilityMode="labeled"
+                    android:background="@color/fundocartao"
+                    tools:ignore="VisualLintBottomNav" />
+            </ScrollView>
 
             <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
                 android:id="@+id/swipeRefreshLayout"
@@ -63,10 +72,8 @@
                     android:layout_height="match_parent"
                     app:defaultNavHost="true"
                     app:navGraph="@navigation/nav_graph" />
-
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
         </LinearLayout>
-
     </FrameLayout>
 
     <com.google.android.material.card.MaterialCardView
@@ -94,7 +101,5 @@
             app:labelVisibilityMode="labeled"
             android:paddingBottom="8dp"
             tools:ignore="VisualLintBottomNav" />
-
     </com.google.android.material.card.MaterialCardView>
-
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

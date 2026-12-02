@@ -13,8 +13,23 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
+/**
+ * ★ Resultado do diff de boletos:
+ *  - [abertos]: boletos que FICARAM em aberto (novos ou mudança de status).
+ *  - [pagos]:   boletos que FICARAM pagos (novos já pagos ou mudança de status).
+ * Listas vazias = nada a notificar (primeira execução, dados nulos, etc.).
+ */
+data class AlteracaoBoletos(
+    val abertos: List<Boleto> = emptyList(),
+    val pagos: List<Boleto> = emptyList()
+) {
+    val temAlteracao: Boolean get() = abertos.isNotEmpty() || pagos.isNotEmpty()
+}
+
 object BoletosRepository {
+
     private const val TAG = "BoletosRepository"
+
     private lateinit var appContext: Context
 
     fun init(context: Context) {
@@ -39,14 +54,15 @@ object BoletosRepository {
     }
 
     /**
-     * ★ BUG 80: true SOMENTE quando houve mudança real entre dois snapshots
-     * válidos. Nunca na primeira execução, nunca com dados nulos.
+     * ★ BUG 80 (mantido): nunca notifica na primeira execução nem com dados nulos.
+     * ★ NOVO: devolve QUAIS boletos ficaram abertos e quais ficaram pagos,
+     *   para o worker disparar notificações específicas por status.
      */
-    suspend fun atualizaBoletos(): Boolean {
+    suspend fun atualizaBoletos(): AlteracaoBoletos {
         return try {
             if (!::appContext.isInitialized) {
                 Log.w(TAG, "BoletosRepository sem contexto — sync sem notificação")
-                return false
+                return AlteracaoBoletos()
             }
 
             // Linhas totalmente vazias (parse parcial) são descartadas.
@@ -56,7 +72,7 @@ object BoletosRepository {
             // 1) Dados nulos do servidor.
             if (novos.isEmpty()) {
                 Log.w(TAG, "Boletos: servidor devolveu 0 registros válidos — nada a comparar")
-                return false
+                return AlteracaoBoletos()
             }
 
             val antigos = CacheHelper.getCachedBoletos()
@@ -66,38 +82,54 @@ object BoletosRepository {
                 Log.i(TAG, "Boletos: primeira execução — semeando ${novos.size} registros SEM notificar")
                 CacheHelper.saveBoletosCache(novos)
                 SyncBaseline.markEstablished(appContext, SyncBaseline.BOLETOS)
-                return false
+                return AlteracaoBoletos()
             }
 
-            // 3) Comparação real por identidade estável (tituloId pode vir vazio).
+            // 3) Comparação real por identidade estável.
             val mapaAntigos = antigos.associateBy { chaveBoleto(it) }
             val mapaNovos = novos.associateBy { chaveBoleto(it) }
 
-            val alterado = mapaNovos.keys != mapaAntigos.keys ||
-                    mapaNovos.any { (chave, novo) ->
-                        val antigo = mapaAntigos[chave] ?: return@any true
-                        novo != antigo
-                    }
+            val abertos = mutableListOf<Boleto>()
+            val pagos = mutableListOf<Boleto>()
 
-            if (alterado) CacheHelper.saveBoletosCache(novos)
-            alterado
+            for ((chave, novo) in mapaNovos) {
+                val statusAntigo = mapaAntigos[chave]?.status.orEmpty()
+                when {
+                    novo.status.equals("ABERTO", ignoreCase = true) &&
+                            !statusAntigo.equals("ABERTO", ignoreCase = true) -> abertos.add(novo)
+
+                    novo.status.equals("PAGO", ignoreCase = true) &&
+                            !statusAntigo.equals("PAGO", ignoreCase = true) -> pagos.add(novo)
+                }
+            }
+
+            // Qualquer mudança (inclusive remoções/correção de data) atualiza o cache,
+            // mas só as transições de status acima geram notificação.
+            val houveMudanca = mapaNovos.keys != mapaAntigos.keys ||
+                    mapaNovos.any { (chave, novo) -> mapaAntigos[chave] != novo }
+
+            if (houveMudanca) CacheHelper.saveBoletosCache(novos)
+
+            AlteracaoBoletos(abertos = abertos, pagos = pagos)
         } catch (e: SessionExpiredException) {
             throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Erro em atualizaBoletos", e)
-            false
+            AlteracaoBoletos()
         }
     }
 
     /**
-     * ★ BUG 80: `associateBy { tituloId }` colapsava boletos com id vazio e
-     * gerava "boleto novo" eterno. Fallback estável sem o status (para que
-     * mudança de status continue sendo detectada como alteração).
+     * ★ Identidade estável = VENCIMENTO.
+     * O portal só expõe o `tituloId` (checkbox) enquanto o boleto está ABERTO;
+     * quando é pago, o id some do HTML. Usar o vencimento garante que a
+     * transição ABERTO → PAGO seja vista como MUDANÇA no mesmo boleto
+     * (e não como "boleto removido + boleto novo").
      */
     private fun chaveBoleto(boleto: Boleto): String =
-        boleto.tituloId.ifBlank { "${boleto.vencimento}|${boleto.dataPagamento}" }
+        boleto.vencimento.trim().ifBlank { boleto.tituloId.trim() }
 
     /** ★ BUG 80: vazio nunca destrói cache válido. */
     private fun persistirBoletos(novos: List<Boleto>): List<Boleto> {
@@ -123,7 +155,6 @@ object BoletosRepository {
                 is CoreResult.Success -> {
                     val srcFile = File(result.data.path)
                     if (!srcFile.exists()) return@withContext null
-
                     DownloadsPublisher.publicar(
                         appContext, srcFile, srcFile.name,
                         "application/pdf", DownloadsPublisher.SUB_BOLETOS

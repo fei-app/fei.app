@@ -224,12 +224,26 @@ class PeriodicSyncWorker(
         }
     }
 
+    /**
+     * ★ NOVO: notificações específicas por status.
+     *  - Ficou ABERTO → "Boleto em aberto" (com "Lembrar mais tarde");
+     *  - Ficou PAGO   → "Boleto pago!" (sem lembrete).
+     */
     private suspend fun runBoletos() {
         try {
-            if (BoletosRepository.atualizaBoletos()) {
-                Log.i(TAG, "Boletos: alteração detectada — notificando")
-                Notifications.sendBoletos(applicationContext)
-            } else {
+            val alteracao = BoletosRepository.atualizaBoletos()
+            if (alteracao.abertos.isNotEmpty()) {
+                Log.i(TAG, "Boletos: ${alteracao.abertos.size} em aberto — notificando")
+                Notifications.sendBoletoAberto(
+                    applicationContext,
+                    alteracao.abertos.map { it.vencimento }
+                )
+            }
+            if (alteracao.pagos.isNotEmpty()) {
+                Log.i(TAG, "Boletos: ${alteracao.pagos.size} pago(s) — notificando")
+                Notifications.sendBoletoPago(applicationContext)
+            }
+            if (!alteracao.temAlteracao) {
                 Log.d(TAG, "Boletos: nenhuma alteração real — sem notificação")
             }
         } catch (e: CancellationException) {
@@ -287,21 +301,16 @@ class PeriodicSyncWorker(
         try {
             val provas = CacheHelper.getCachedProvasFEI()
             val eventos = CacheHelper.getCachedEventosMoodle()
-
             if (provas.isEmpty() && eventos.isEmpty()) {
                 Log.i(TAG, "Agenda: cache vazio — nada a sincronizar e nada será apagado")
                 return
             }
-
             val baselinesOk =
                 SyncBaseline.isEstablished(applicationContext, SyncBaseline.PROVAS_FEI) &&
                         SyncBaseline.isEstablished(applicationContext, SyncBaseline.EVENTOS_MOODLE)
-
             val podeApagar = fonteAtualizadaOk && baselinesOk &&
                     provas.isNotEmpty() && eventos.isNotEmpty()
-
             Log.d(TAG, "Agenda: force=true | allowDeleteMissing=$podeApagar")
-
             CalendarSyncManager.syncCached(
                 context = applicationContext,
                 force = true,

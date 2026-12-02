@@ -95,8 +95,6 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.gson)
     implementation(libs.work.runtime.ktx)
-    implementation(libs.glide)
-    annotationProcessor(libs.compiler)
     implementation(libs.swiperefreshlayout)
     implementation(libs.security.crypto)
     implementation(libs.biometric)
