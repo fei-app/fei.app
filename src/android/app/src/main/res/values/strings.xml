@@ -245,4 +245,29 @@
     <string name="boletos_salvo_em_app">Boleto salvo na pasta do aplicativo</string>
     <string name="login_conta_reconectar">Sua sessão expirou. Confirme sua senha para continuar.</string>
     <string name="materia_descricao_breve">Em breve será possível obter uma breve descrição da prova.</string>
+
+
+    <!-- ★ Exportar PDF das notas -->
+    <string name="notas_exportar_pdf">Exportar PDF</string>
+    <string name="notas_pdf_gerando">Gerando PDF das notas…</string>
+    <string name="notas_pdf_salvo">PDF salvo em Downloads/OpenFEI/Notas/</string>
+    <string name="notas_pdf_salvo_app">PDF salvo na pasta do aplicativo</string>
+    <string name="notas_pdf_erro">Não foi possível gerar o PDF das notas.</string>
+    <string name="notas_pdf_sem_notas">Não há notas para exportar.</string>
+    <string name="notas_pdf_titulo">Relatório de Notas</string>
+    <string name="notas_pdf_aluno">Aluno: %1$s</string>
+    <string name="notas_pdf_matricula">Matrícula: %1$s</string>
+    <string name="notas_pdf_curso">Curso: %1$s</string>
+    <string name="notas_pdf_emitido">Emitido em %1$s</string>
+    <string name="notas_pdf_media">Média</string>
+    <string name="notas_pdf_aprovado">APROVADO</string>
+    <string name="notas_pdf_reprovado">REPROVADO</string>
+    <string name="notas_pdf_sem_avaliacoes">Nenhuma avaliação lançada.</string>
+    <string name="notas_pdf_resumo">Resumo</string>
+    <string name="notas_pdf_resumo_disciplinas">Disciplinas</string>
+    <string name="notas_pdf_resumo_aprovadas">Aprovadas</string>
+    <string name="notas_pdf_resumo_reprovadas">Reprovadas</string>
+    <string name="notas_pdf_resumo_sem_media">Sem média</string>
+    <string name="notas_pdf_pagina">Página %1$d</string>
+    <string name="notas_pdf_rodape">OpenFEI • Notas</string>
 </resources>

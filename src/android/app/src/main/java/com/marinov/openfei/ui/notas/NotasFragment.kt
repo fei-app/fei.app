@@ -1,7 +1,10 @@
 package com.marinov.openfei.ui.notas
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
@@ -11,22 +14,30 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButton
 import com.marinov.openfei.R
 import com.marinov.openfei.data.Disciplina
 import com.marinov.openfei.data.DisciplinasRepository
+import com.marinov.openfei.data.DownloadsPublisher
 import com.marinov.openfei.data.Nota
 import com.marinov.openfei.data.NotasRepository
+import com.marinov.openfei.data.PerfilRepository
 import com.marinov.openfei.data.SessionExpiredException
 import com.marinov.openfei.login.SessionManager
 import com.marinov.openfei.ui.main.MainActivity
+import com.marinov.openfei.util.NotasPdfExporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -41,14 +52,20 @@ class NotasFragment : Fragment(), MainActivity.RefreshableFragment {
     private lateinit var barOffline: LinearLayout
     private lateinit var rvNotas: RecyclerView
     private lateinit var tvEmptyNotas: TextView
+    private var headerAdapter = ExportHeaderAdapter()
     private var isRefreshing = false
+    private var exportando = false
 
-    /** ★ Cards já montados; na rotação só re-bind, sem recarregar. */
+    /** Cards já montados; na rotação só re-bind, sem recarregar. */
     private var cardsAtuais: List<SubjectData>? = null
 
     data class SubjectData(
         val codigo: String, val nome: String, val notas: List<Nota>, val media: String
     )
+
+    /** API <= 28: sem permissão o PDF ainda sai, mas fica na pasta do app. */
+    private val storagePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { gerarPdf() }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -63,9 +80,17 @@ class NotasFragment : Fragment(), MainActivity.RefreshableFragment {
         tvEmptyNotas = view.findViewById(R.id.tvEmptyNotas)
         view.findViewById<Button>(R.id.btnLogin).setOnClickListener { loadNotas() }
 
+        headerAdapter = ExportHeaderAdapter()
+
         rvNotas.layoutManager =
-            if (resources.getBoolean(R.bool.isTablet)) GridLayoutManager(requireContext(), 2)
-            else LinearLayoutManager(requireContext())
+            if (resources.getBoolean(R.bool.isTablet)) {
+                GridLayoutManager(requireContext(), 2).apply {
+                    // Posição 0 = header (botão Exportar PDF): ocupa a linha toda.
+                    spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                        override fun getSpanSize(position: Int) = if (position == 0) 2 else 1
+                    }
+                }
+            } else LinearLayoutManager(requireContext())
 
         requireActivity().onBackPressedDispatcher.addCallback(
             viewLifecycleOwner, object : OnBackPressedCallback(true) {
@@ -75,7 +100,7 @@ class NotasFragment : Fragment(), MainActivity.RefreshableFragment {
 
         val cards = cardsAtuais
         if (cards != null) {
-            rvNotas.adapter = NotasAdapter(cards)
+            definirAdapter(cards)
             showContent()
         } else loadNotas()
     }
@@ -127,21 +152,146 @@ class NotasFragment : Fragment(), MainActivity.RefreshableFragment {
             SubjectData(codigo, mapa[codigo]?.nome ?: codigo, lista, medias[codigo] ?: "")
         }.sortedBy { it.nome }
         cardsAtuais = cards
-        rvNotas.adapter = NotasAdapter(cards)
+        definirAdapter(cards)
     }
+
+    /** Header (botão Exportar PDF) + cards, numa única lista que rola junto. */
+    private fun definirAdapter(cards: List<SubjectData>) {
+        rvNotas.adapter = ConcatAdapter(headerAdapter, NotasAdapter(cards))
+    }
+
+    // ------------------------------------------------------------------
+    // Exportar PDF
+    // ------------------------------------------------------------------
+
+    private fun aoClicarExportar() {
+        if (exportando || !isAdded) return
+        if (cardsAtuais.isNullOrEmpty()) {
+            Toast.makeText(requireContext(), getString(R.string.notas_pdf_sem_notas), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (DownloadsPublisher.precisaPermissaoLegado(requireContext())) {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            gerarPdf()
+        }
+    }
+
+    private fun gerarPdf() {
+        val cards = cardsAtuais
+        if (cards.isNullOrEmpty() || exportando || !isAdded) return
+        exportando = true
+        headerAdapter.botaoHabilitado = false
+        val app = requireContext().applicationContext
+        Toast.makeText(app, getString(R.string.notas_pdf_gerando), Toast.LENGTH_SHORT).show()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val perfil = withContext(Dispatchers.IO) {
+                    runCatching { PerfilRepository.obterPerfilCache() }.getOrNull()
+                }
+                val materias = cards.map {
+                    NotasPdfExporter.MateriaPdf(it.codigo, it.nome, it.notas, it.media)
+                }
+                val uri = NotasPdfExporter.exportar(app, materias, perfil)
+                if (!isAdded) return@launch
+                if (uri == null) {
+                    Toast.makeText(app, getString(R.string.notas_pdf_erro), Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                Toast.makeText(
+                    app,
+                    getString(
+                        if (DownloadsPublisher.foiParaDownloads(uri)) R.string.notas_pdf_salvo
+                        else R.string.notas_pdf_salvo_app
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+                abrirPdf(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro ao exportar notas", e)
+                if (isAdded) Toast.makeText(app, getString(R.string.notas_pdf_erro), Toast.LENGTH_LONG).show()
+            } finally {
+                exportando = false
+                if (isAdded && view != null) headerAdapter.botaoHabilitado = true
+            }
+        }
+    }
+
+    private fun abrirPdf(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(
+                requireContext().applicationContext,
+                getString(R.string.boletos_nenhum_app_pdf),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Estados
+    // ------------------------------------------------------------------
 
     private fun showContent() {
         if (!isAdded) return
-        loadingContainer.visibility = View.GONE; contentContainer.visibility = View.VISIBLE
-        tvEmptyNotas.visibility = View.GONE; rvNotas.visibility = View.VISIBLE
+        loadingContainer.visibility = View.GONE
+        contentContainer.visibility = View.VISIBLE
+        tvEmptyNotas.visibility = View.GONE
+        rvNotas.visibility = View.VISIBLE
     }
+
     private fun showEmptyState() {
         if (!isAdded) return
-        loadingContainer.visibility = View.GONE; contentContainer.visibility = View.VISIBLE
-        rvNotas.adapter = null; rvNotas.visibility = View.GONE; tvEmptyNotas.visibility = View.VISIBLE
+        loadingContainer.visibility = View.GONE
+        contentContainer.visibility = View.VISIBLE
+        rvNotas.adapter = null
+        rvNotas.visibility = View.GONE
+        tvEmptyNotas.visibility = View.VISIBLE
     }
+
     private fun showOfflineBar() { if (isAdded) barOffline.visibility = View.VISIBLE }
     private fun hideOfflineBar() { if (isAdded) barOffline.visibility = View.GONE }
+
+    // ------------------------------------------------------------------
+    // Adapters
+    // ------------------------------------------------------------------
+
+    /** Item único no topo da lista: botão "Exportar PDF". Rola junto com os cards. */
+    inner class ExportHeaderAdapter : RecyclerView.Adapter<ExportHeaderAdapter.HeaderViewHolder>() {
+
+        var botaoHabilitado: Boolean = true
+            set(value) {
+                if (field != value) {
+                    field = value
+                    notifyItemChanged(0)
+                }
+            }
+
+        inner class HeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val btnExportarPdf: MaterialButton = view.findViewById(R.id.btnExportarPdf)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): HeaderViewHolder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_notas_header, parent, false)
+            return HeaderViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: HeaderViewHolder, position: Int) {
+            holder.btnExportarPdf.isEnabled = botaoHabilitado
+            holder.btnExportarPdf.setOnClickListener { aoClicarExportar() }
+        }
+
+        override fun getItemCount() = 1
+    }
 
     inner class NotasAdapter(private val items: List<SubjectData>) :
         RecyclerView.Adapter<NotasAdapter.ViewHolder>() {

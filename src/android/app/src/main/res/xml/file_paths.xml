@@ -3,16 +3,16 @@
     <external-path
         name="downloads"
         path="Download/" />
-
     <external-files-path
         name="app_updates"
         path="Download/Update/" />
-
     <cache-path
         name="boletos_cache"
         path="boletos/" />
-
     <cache-path
         name="anexos_moodle"
         path="anexos_moodle/" />
+    <cache-path
+        name="notas_pdf"
+        path="notas/" />
 </paths>

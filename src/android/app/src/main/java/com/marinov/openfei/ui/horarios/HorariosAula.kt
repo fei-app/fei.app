@@ -43,6 +43,10 @@ class HorariosAula : Fragment() {
     private var chipGroupDias: ChipGroup? = null
     private var scrollChips: HorizontalScrollView? = null
     private var layoutDias: LinearLayout? = null
+
+    /** ★ Só existe no layout de telefone (tablet/land não tem divisor). */
+    private var divisorDias: View? = null
+
     private val tabletDayButtons = LinkedHashMap<String, MaterialButton>()
 
     private var todasAulas: List<Aula> = emptyList()
@@ -63,6 +67,7 @@ class HorariosAula : Fragment() {
         chipGroupDias = root.findViewById(R.id.chipGroupDias)
         scrollChips = root.findViewById(R.id.scrollChips)
         layoutDias = root.findViewById(R.id.layoutDias)
+        divisorDias = root.findViewById(R.id.divisorDias)
         btnLogin.setOnClickListener { carregarHorarios() }
         return root
     }
@@ -74,7 +79,7 @@ class HorariosAula : Fragment() {
                 override fun handleOnBackPressed() { (activity as? MainActivity)?.navigateToHome() }
             }
         )
-        if (todasAulas.isNotEmpty()) remontarUI()   // ★ rotação: sem reload
+        if (todasAulas.isNotEmpty()) remontarUI()   // rotação: sem reload
         else carregarHorarios()
     }
 
@@ -99,7 +104,7 @@ class HorariosAula : Fragment() {
         return diasComAula.first()
     }
 
-    /** ★ Re-inflação (rotação): mantém diaSelecionado e dados. */
+    /** Re-inflação (rotação): mantém diaSelecionado e dados. */
     private fun remontarUI() {
         montarSeletor()
         configurarViewPager()
@@ -176,7 +181,7 @@ class HorariosAula : Fragment() {
         val bgSel = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorSecondaryContainer, 0)
         val textSel = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSecondaryContainer, 0)
         val textNorm = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, 0)
-        tabletDayButtons.forEach { (dia, btn) ->
+        tabletDayButtons.forEach { [dia, btn] ->
             if (dia == diaSelecionado) {
                 btn.setBackgroundColor(bgSel); btn.setTextColor(textSel); btn.setTypeface(null, Typeface.BOLD)
             } else {
@@ -231,6 +236,7 @@ class HorariosAula : Fragment() {
         viewPagerAulas.registerOnPageChangeCallback(pageChangeCallback)
         tvMessage.visibility = View.GONE
         viewPagerAulas.visibility = View.VISIBLE
+        divisorDias?.visibility = View.VISIBLE   // ★ seletor tem conteúdo → divisor aparece
     }
 
     private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
@@ -240,12 +246,18 @@ class HorariosAula : Fragment() {
     }
 
     private fun exibirCarregando() {
-        progressBar.visibility = View.VISIBLE; viewPagerAulas.visibility = View.GONE
-        tvMessage.visibility = View.GONE; barOffline.visibility = View.GONE
+        progressBar.visibility = View.VISIBLE
+        viewPagerAulas.visibility = View.GONE
+        tvMessage.visibility = View.GONE
+        barOffline.visibility = View.GONE
+        divisorDias?.visibility = View.GONE      // ★ FIX: sem divisor durante o loading
     }
+
     private fun mostrarMensagem(msg: String) {
         tvMessage.text = msg; tvMessage.visibility = View.VISIBLE
-        viewPagerAulas.visibility = View.GONE; progressBar.visibility = View.GONE
+        viewPagerAulas.visibility = View.GONE
+        progressBar.visibility = View.GONE
+        divisorDias?.visibility = View.GONE      // ★ sem seletor → sem divisor
     }
 
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
