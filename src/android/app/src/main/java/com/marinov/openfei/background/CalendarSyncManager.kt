@@ -6,13 +6,13 @@ import android.content.ContentProviderOperation
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.provider.CalendarContract
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.marinov.openfei.cache.CacheHelper
 import com.marinov.openfei.data.CalendarioRepository
+import com.marinov.openfei.data.IgnoredEvents
 import com.marinov.openfei.data.ProvaCalendario
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

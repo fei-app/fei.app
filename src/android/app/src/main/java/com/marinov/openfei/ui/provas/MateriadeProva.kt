@@ -22,7 +22,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.marinov.openfei.R
 import com.marinov.openfei.background.CalendarSyncManager
-import com.marinov.openfei.background.IgnoredEvents
+import com.marinov.openfei.data.IgnoredEvents
 import com.marinov.openfei.data.AnexoMoodle
 import com.marinov.openfei.data.CalendarioRepository
 import com.marinov.openfei.data.DownloadsPublisher
