@@ -66,9 +66,7 @@ class SettingsActivity : AppCompatActivity() {
             switchExibirAgenda.setOnCheckedChangeListener(exibirAgendaListener)
             CalendarSyncManager.setEnabled(this, granted)
             if (granted) {
-                coroutineScope.launch {
-                    CalendarSyncManager.syncIfNeeded(this@SettingsActivity, fetchOnline = true, force = true)
-                }
+                CalendarSyncManager.requestSync(this@SettingsActivity, fetchOnline = true, force = true)
                 Toast.makeText(this, getString(R.string.settings_agenda_ativada), Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
@@ -91,11 +89,7 @@ class SettingsActivity : AppCompatActivity() {
             if (isChecked) {
                 if (CalendarSyncManager.hasCalendarPermission(this)) {
                     CalendarSyncManager.setEnabled(this, true)
-                    coroutineScope.launch {
-                        CalendarSyncManager.syncIfNeeded(
-                            this@SettingsActivity, fetchOnline = true, force = true
-                        )
-                    }
+                    CalendarSyncManager.requestSync(this@SettingsActivity, fetchOnline = true, force = true)
                     Toast.makeText(
                         this, getString(R.string.settings_agenda_ativada), Toast.LENGTH_SHORT
                     ).show()

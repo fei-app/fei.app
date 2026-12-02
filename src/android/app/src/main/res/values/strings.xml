@@ -103,6 +103,12 @@
     <string name="filtrar_provas">Filtrar provas</string>
     <string name="sem_provas_esse_mes">Nenhuma prova/tarefa a ser mostrada nesse mês.</string>
     <string name="selecione_uma_prova">Selecione uma prova/tarefa.</string>
+    <!-- ★ Eventos ignorados -->
+    <string name="menu_filtro_calendario_ignorados">Ignorados</string>
+    <string name="evento_ignorar">Ignorar evento</string>
+    <string name="evento_restaurar">Restaurar evento</string>
+    <string name="evento_ignorado_sucesso">Evento ignorado com sucesso</string>
+    <string name="evento_restaurado_sucesso">Evento restaurado com sucesso</string>
 
     <!-- ==================== CONFIGURAÇÕES ==================== -->
     <string name="settings_base_apagada">Base de dados apagada com sucesso!</string>
