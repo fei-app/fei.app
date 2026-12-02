@@ -20,12 +20,12 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.marinov.openfei.R
 import com.marinov.openfei.background.CalendarSyncManager
+import com.marinov.openfei.background.IgnoredEvents
 import com.marinov.openfei.data.CalendarioRepository
 import com.marinov.openfei.data.ProvaCalendario
 import com.marinov.openfei.data.SessionExpiredException
 import com.marinov.openfei.login.SessionManager
 import com.marinov.openfei.ui.main.MainActivity
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,7 +36,7 @@ class CalendarioProvas : Fragment() {
     private companion object {
         const val TAG = "CalendarioProvas"
         const val FILTRO_TODOS = 0; const val FILTRO_P1 = 1; const val FILTRO_P2 = 2
-        const val FILTRO_P3 = 3; const val FILTRO_MOODLE = 4
+        const val FILTRO_P3 = 3; const val FILTRO_MOODLE = 4; const val FILTRO_IGNORADOS = 5
     }
 
     private lateinit var recyclerProvas: RecyclerView
@@ -55,15 +55,7 @@ class CalendarioProvas : Fragment() {
     private var filtroAtual: Int = FILTRO_TODOS
     private var dadosCarregados: Boolean = false
     private var shouldResetScroll = false
-
-    /** Prova/tarefa aberta no detalhe. Sobrevive à rotação (instância preservada). */
     private var provaAberta: ProvaCalendario? = null
-
-    /**
-     * ★ A MainActivity marca true ANTES de re-inflar a view por rotação.
-     * Distingue "recriei porque girei" (manter detalhe) de "recriei porque
-     * dei pop/voltar" (NÃO reabrir detalhe).
-     */
     var reinflandoPorRotacao = false
 
     override fun onCreateView(
@@ -90,54 +82,29 @@ class CalendarioProvas : Fragment() {
         requireActivity().onBackPressedDispatcher.addCallback(
             viewLifecycleOwner, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (provaAberta != null && temPainelLateral()) {
-                        fecharDetalhe()
-                    } else {
-                        (activity as? MainActivity)?.navigateToHome()
-                    }
+                    if (provaAberta != null && temPainelLateral()) fecharDetalhe()
+                    else (activity as? MainActivity)?.navigateToHome()
                 }
             }
         )
 
-        // ★ Defesa extra: se não há painel neste layout, garante que nenhum
-        //   filho órfão de detail_container sobreviva antes do dispatch de
-        //   criação de view dos filhos (que causaria o crash).
-        if (!temPainelLateral()) {
-            removerFilhoDoPainel()
-        }
+        if (!temPainelLateral()) removerFilhoDoPainel()
 
         if (dadosCarregados) {
             exibirConteudo()
             aplicarFiltros()
             when {
-                temPainelLateral() -> {
-                    if (provaAberta != null) renderizarDetalhePainel()
-                }
-                !reinflandoPorRotacao -> {
-                    // Sem painel e NÃO é rotação → viemos de um pop/voltar.
-                    provaAberta = null
-                }
+                temPainelLateral() -> { if (provaAberta != null) renderizarDetalhePainel() }
+                !reinflandoPorRotacao -> { provaAberta = null }
             }
             reinflandoPorRotacao = false
-        } else {
-            carregarDados()
-        }
+        } else carregarDados()
 
         view.postDelayed({
             if (isAdded) (activity as? MainActivity)?.showBottomNavigation()
         }, 100)
     }
 
-    /**
-     * ★ FIX DO CRASH: o MateriadeProva do painel fica registrado no
-     * childFragmentManager com containerId = detail_container. Ao re-inflar
-     * esta view num layout SEM esse container (portrait), o FragmentManager
-     * tentaria recriar a view do filho e lançaria
-     * "No view found for id ... detail_container".
-     *
-     * Removemos o filho AQUI, antes de qualquer re-inflação. O provaAberta
-     * é preservado: se for rotação, a MainActivity reabre em tela cheia.
-     */
     override fun onDestroyView() {
         removerFilhoDoPainel()
         super.onDestroyView()
@@ -161,34 +128,36 @@ class CalendarioProvas : Fragment() {
         putString("tipo", prova.tipoProva)
         putString("descricao", prova.descricao)
         putString("anexos", com.google.gson.Gson().toJson(prova.anexos))
+        putString("ignore_key", IgnoredEvents.key(prova))
     }
 
     private fun novoFragmentoDetalhe(prova: ProvaCalendario): MateriadeProva =
         MateriadeProva().apply { arguments = argsDaProva(prova) }
 
-    /** Usado pela MainActivity na rotação land→portrait. */
-    fun criarDetalheFullscreen(): MateriadeProva? =
-        provaAberta?.let { novoFragmentoDetalhe(it) }
+    fun criarDetalheFullscreen(): MateriadeProva? = provaAberta?.let { novoFragmentoDetalhe(it) }
 
     private fun abrirDetalhesProva(prova: ProvaCalendario) {
         provaAberta = prova
-        if (temPainelLateral()) {
-            renderizarDetalhePainel()
-        } else {
-            (activity as? MainActivity)?.openCustomFragment(novoFragmentoDetalhe(prova))
-        }
+        if (temPainelLateral()) renderizarDetalhePainel()
+        else (activity as? MainActivity)?.openCustomFragment(novoFragmentoDetalhe(prova))
     }
 
     private fun renderizarDetalhePainel() {
         val prova = provaAberta ?: return
         childFragmentManager.beginTransaction()
-            .replace(R.id.detail_container, novoFragmentoDetalhe(prova))
-            .commit()
+            .replace(R.id.detail_container, novoFragmentoDetalhe(prova)).commit()
     }
 
     private fun fecharDetalhe() {
         provaAberta = null
         removerFilhoDoPainel()
+    }
+
+    /** ★ Chamado pelo MateriadeProva (painel) após ignorar/restaurar. */
+    fun aoIgnorarEvento() {
+        provaAberta = null
+        removerFilhoDoPainel()
+        if (dadosCarregados) aplicarFiltros()
     }
 
     private fun configurarSpinnerMeses(preservarMes: Boolean) {
@@ -226,6 +195,7 @@ class CalendarioProvas : Fragment() {
             FILTRO_P2 -> popup.menu.findItem(R.id.filtro_p2).isChecked = true
             FILTRO_P3 -> popup.menu.findItem(R.id.filtro_p3).isChecked = true
             FILTRO_MOODLE -> popup.menu.findItem(R.id.filtro_moodle).isChecked = true
+            FILTRO_IGNORADOS -> popup.menu.findItem(R.id.filtro_ignorados).isChecked = true
         }
         popup.setOnMenuItemClickListener { item ->
             filtroAtual = when (item.itemId) {
@@ -234,6 +204,7 @@ class CalendarioProvas : Fragment() {
                 R.id.filtro_p2 -> FILTRO_P2
                 R.id.filtro_p3 -> FILTRO_P3
                 R.id.filtro_moodle -> FILTRO_MOODLE
+                R.id.filtro_ignorados -> FILTRO_IGNORADOS
                 else -> return@setOnMenuItemClickListener false
             }
             shouldResetScroll = true
@@ -289,29 +260,34 @@ class CalendarioProvas : Fragment() {
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
+    /** ★ Agora em background real (não depende da Activity). */
     private fun sincronizarAgendaSeNecessario(force: Boolean) {
         val ctx = context?.applicationContext ?: return
-        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
-            CalendarSyncManager.syncIfNeeded(context = ctx, fetchOnline = false, force = force)
-        }
+        CalendarSyncManager.requestSync(ctx, fetchOnline = false, force = force)
     }
 
     private fun aplicarFiltros() {
-        if (!::adapter.isInitialized || !dadosCarregados) return
+        if (!::adapter.isInitialized || !dadosCarregados || !isAdded) return
+        val ignorados = IgnoredEvents.keys(requireContext())
         val lista = (todasProvasFEI + todosEventosMoodle)
             .sortedBy { parseDateTimeForSorting(it) }
             .filter { prova ->
-                val passaTipo = when (filtroAtual) {
-                    FILTRO_P1 -> prova.tipoProva == "P1"
-                    FILTRO_P2 -> prova.tipoProva == "P2"
-                    FILTRO_P3 -> prova.tipoProva == "P3"
-                    FILTRO_MOODLE -> prova.tipoProva == "Moodle"
-                    else -> true
-                }
                 val partes = prova.dataProva.split("/")
                 val mes = if (partes.size >= 2) partes[1].toIntOrNull() ?: 0 else 0
-                passaTipo && mes == mesSelecionado
+                if (mes != mesSelecionado) return@filter false
+                val isIgnored = ignorados.contains(IgnoredEvents.key(prova))
+                if (filtroAtual == FILTRO_IGNORADOS) {
+                    isIgnored
+                } else {
+                    val passaTipo = when (filtroAtual) {
+                        FILTRO_P1 -> prova.tipoProva == "P1"
+                        FILTRO_P2 -> prova.tipoProva == "P2"
+                        FILTRO_P3 -> prova.tipoProva == "P3"
+                        FILTRO_MOODLE -> prova.tipoProva == "Moodle"
+                        else -> true
+                    }
+                    !isIgnored && passaTipo
+                }
             }
         adapter.updateData(lista)
         if (lista.isEmpty()) { txtSemProvas.visibility = View.VISIBLE; recyclerProvas.visibility = View.GONE }
@@ -366,8 +342,7 @@ class CalendarioProvas : Fragment() {
         fun updateData(newItems: List<ProvaCalendario>) { items = newItems; notifyDataSetChanged() }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_prova_calendario, parent, false)
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_prova_calendario, parent, false)
             return ViewHolder(view)
         }
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {

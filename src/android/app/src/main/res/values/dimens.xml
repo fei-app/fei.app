@@ -6,7 +6,5 @@
     <dimen name="max_card_width_provas">500dp</dimen>
     <dimen name="max_card_width_settings">450dp</dimen>
     <dimen name="max_card_width_home">700dp</dimen>
-    <dimen name="star_size">24dp</dimen>
-    <dimen name="star_spacing">4dp</dimen>
     <dimen name="tablet_content_width">480dp</dimen>
 </resources>
