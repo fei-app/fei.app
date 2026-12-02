@@ -40,7 +40,6 @@ fn error_json(e: CoreError) -> String {
         CoreError::Io(_) => "IO",
         CoreError::InvalidInput => "INVALID_INPUT",
     };
-
     serde_json::to_string(&ErrEnvelope {
         ok: false,
         error: e.to_string(),
@@ -60,7 +59,6 @@ unsafe fn ptr_to_string(ptr: *const c_char) -> String {
     if ptr.is_null() {
         return String::new();
     }
-
     CStr::from_ptr(ptr).to_string_lossy().into_owned()
 }
 
@@ -81,6 +79,7 @@ pub extern "C" fn openfei_free_string(ptr: *mut c_char) {
 pub extern "C" fn openfei_clear_session() {
     http::reset_all_clients();
 }
+
 #[no_mangle]
 pub extern "C" fn openfei_clear_moodle_session() {
     http::reset_moodle_client();
@@ -100,9 +99,7 @@ pub extern "C" fn openfei_is_online() -> *mut c_char {
 pub extern "C" fn openfei_login(user: *const c_char, pass: *const c_char) -> *mut c_char {
     let user = unsafe { ptr_to_string(user) };
     let pass = unsafe { ptr_to_string(pass) };
-
     let result = fei::login_fei(&user, &pass);
-
     match result {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(ok_json(models::LoginData {
@@ -123,12 +120,10 @@ pub extern "C" fn openfei_login(user: *const c_char, pass: *const c_char) -> *mu
 // nenhum cookie novo, deixando o CookieManager do Android preso na sessão
 // antiga e causando o loop /login/ -> /my/ -> /login/. Agora cada função C
 // chama a rotina Rust correta e elas não se misturam mais.
-
 #[no_mangle]
 pub extern "C" fn openfei_moodle_login(user: *const c_char, pass: *const c_char) -> *mut c_char {
     let user = unsafe { ptr_to_string(user) };
     let pass = unsafe { ptr_to_string(pass) };
-
     match moodle::moodle_login(&user, &pass) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(ok_json(models::MoodleTokenData {
@@ -145,7 +140,6 @@ pub extern "C" fn openfei_moodle_login(user: *const c_char, pass: *const c_char)
 pub extern "C" fn openfei_moodle_token(user: *const c_char, pass: *const c_char) -> *mut c_char {
     let user = unsafe { ptr_to_string(user) };
     let pass = unsafe { ptr_to_string(pass) };
-
     match moodle::get_moodle_token(&user, &pass) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(ok_json(models::MoodleTokenData {
@@ -215,14 +209,6 @@ pub extern "C" fn openfei_fetch_boletos() -> *mut c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn openfei_fetch_carousel() -> *mut c_char {
-    match fei::fetch_carousel() {
-        Ok(data) => into_raw_json(ok_json(data)),
-        Err(e) => into_raw_json(error_json(e)),
-    }
-}
-
-#[no_mangle]
 pub extern "C" fn openfei_download_boleto(
     titulo_id: *const c_char,
     vencimento: *const c_char,
@@ -231,7 +217,6 @@ pub extern "C" fn openfei_download_boleto(
     let titulo_id = unsafe { ptr_to_string(titulo_id) };
     let vencimento = unsafe { ptr_to_string(vencimento) };
     let out_dir = unsafe { ptr_to_string(out_dir) };
-
     match fei::download_boleto(&titulo_id, &vencimento, &out_dir) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(error_json(e)),
@@ -245,7 +230,6 @@ pub extern "C" fn openfei_fetch_eventos_moodle(
 ) -> *mut c_char {
     let user = unsafe { ptr_to_string(user) };
     let pass = unsafe { ptr_to_string(pass) };
-
     match moodle::fetch_eventos_moodle(&user, &pass) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(error_json(e)),
@@ -265,7 +249,6 @@ pub extern "C" fn openfei_download_anexo_moodle(
     let url = unsafe { ptr_to_string(url) };
     let nome = unsafe { ptr_to_string(nome) };
     let out_dir = unsafe { ptr_to_string(out_dir) };
-
     match moodle::download_anexo_moodle(&user, &pass, &url, &nome, &out_dir) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(error_json(e)),
@@ -275,7 +258,6 @@ pub extern "C" fn openfei_download_anexo_moodle(
 #[no_mangle]
 pub extern "C" fn openfei_fetch_eventos_moodle_with_token(token: *const c_char) -> *mut c_char {
     let token = unsafe { ptr_to_string(token) };
-
     match moodle::fetch_eventos_moodle_with_token(&token) {
         Ok(data) => into_raw_json(ok_json(data)),
         Err(e) => into_raw_json(error_json(e)),

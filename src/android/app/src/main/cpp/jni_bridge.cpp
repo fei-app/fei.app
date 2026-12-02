@@ -98,11 +98,6 @@ Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchBoletos(JNIEnv* env, jobjec
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchCarousel(JNIEnv* env, jobject) {
-    return call_rust_no_args(env, openfei_fetch_carousel);
-}
-
-extern "C" JNIEXPORT jstring JNICALL
 Java_com_marinov_openfei_core_OpenFeiCore_nativeDownloadBoleto(
         JNIEnv* env, jobject, jstring tituloId, jstring vencimento, jstring outDir
 ) {
@@ -145,6 +140,7 @@ Java_com_marinov_openfei_core_OpenFeiCore_nativeDownloadAnexoMoodle(
 // ---------------------------------------------------------------------
 // Sessões
 // ---------------------------------------------------------------------
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_marinov_openfei_core_OpenFeiCore_nativeClearSession(JNIEnv*, jobject) {
     openfei_clear_session();

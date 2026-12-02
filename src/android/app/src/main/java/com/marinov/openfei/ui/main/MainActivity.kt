@@ -8,9 +8,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
-import com.marinov.openfei.login.AuthState
-import com.marinov.openfei.login.RustSession
-import com.marinov.openfei.login.SessionResult
 import android.os.Bundle
 import android.util.Log
 import android.view.Menu
@@ -42,19 +39,24 @@ import com.marinov.openfei.R
 import com.marinov.openfei.app.AppMode
 import com.marinov.openfei.background.SyncScheduler
 import com.marinov.openfei.data.DataInitializer
+import com.marinov.openfei.login.AuthState
 import com.marinov.openfei.login.CredentialsStore
+import com.marinov.openfei.login.RustSession
 import com.marinov.openfei.login.SessionManager
+import com.marinov.openfei.login.SessionResult
 import com.marinov.openfei.network.NetworkChecker
 import com.marinov.openfei.ui.boletos.BoletosFragment
 import com.marinov.openfei.ui.home.HomeFragment
 import com.marinov.openfei.ui.horarios.HorariosAula
 import com.marinov.openfei.ui.login.LoginActivity
-import com.marinov.openfei.ui.moodle.MoodleFragment
 import com.marinov.openfei.ui.more.MoreFragment
+import com.marinov.openfei.ui.moodle.MoodleFragment
 import com.marinov.openfei.ui.notas.NotasFragment
 import com.marinov.openfei.ui.profile.ProfileFragment
 import com.marinov.openfei.ui.provas.CalendarioProvas
+import com.marinov.openfei.ui.provas.MateriadeProva
 import com.marinov.openfei.ui.settings.SettingsActivity
+import com.marinov.openfei.ui.webview.WebViewFragment
 import com.marinov.openfei.update.AppUpdateDownloader
 import com.marinov.openfei.update.UpdateChecker
 import com.marinov.openfei.util.PermissionHelper
@@ -68,9 +70,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
-    interface RefreshableFragment {
-        fun onRefresh()
-    }
+    interface RefreshableFragment { fun onRefresh() }
 
     companion object {
         private const val TAG = "MainActivity"
@@ -80,24 +80,18 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_UPDATE_SKIP_COUNT = "update_skip_count"
         private const val KEY_LAST_SKIPPED_VERSION = "last_skipped_version"
         private const val MAX_UPDATE_SKIPS = 3
-
         private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var loginAttempted = false
-
         private val REFRESHABLE_FRAGMENTS = setOf(
-            R.id.navigation_notas,
-            R.id.action_profile,
-            R.id.option_boletos
+            R.id.navigation_notas, R.id.action_profile, R.id.option_boletos
         )
-
-        // ★ BUG 78: removidas as constantes duplicadas.
-        // Agora a UI usa SessionManager.STATUS_*.
     }
 
     private var currentFragment: Fragment? = null
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var bottomNavContainer: View
     private lateinit var navRail: NavigationRailView
+    private lateinit var navRailContainer: View
     private lateinit var swipeRefreshLayout: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var updateDownloader: AppUpdateDownloader
 
@@ -105,80 +99,72 @@ class MainActivity : AppCompatActivity() {
     private var currentFragmentId = View.NO_ID
     private var isUpdatingSelection = false
     private var isKeypadListenerAdded = false
+    private var lastTabletMode: Boolean? = null
+
     private val updateScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var hasCheckedUpdateOnOpen = false
 
-    private val isModoResponsavel: Boolean
-        get() = AppMode.isResponsavelFinanceiro
+    private val isModoResponsavel: Boolean get() = AppMode.isResponsavelFinanceiro
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateDownloader = AppUpdateDownloader(this, updateScope)
 
-        // ★ PROBLEMA 1: instalação limpa NÃO é "sessão expirada".
-        if (!CredentialsStore.hasCredentials(this)) {
-            launchLogin(fromSessionExpiry = false)
-            return
-        }
+        if (!CredentialsStore.hasCredentials(this)) { launchLogin(false); return }
         if (!CredentialsStore.isLoggedIn(this) && !AuthState.isAuthBlocked(this)) {
-            loginAttempted = true
-            attemptSilentLogin()
-            return
+            loginAttempted = true; attemptSilentLogin(); return
         }
-
-        if (AuthState.isAuthBlocked(this)) {
-            launchLogin(fromSessionExpiry = true)
-            return
-        }
+        if (AuthState.isAuthBlocked(this)) { launchLogin(true); return }
 
         DataInitializer.init(applicationContext)
         WebViewHelper.ensureWebView(applicationContext)
         SyncScheduler.scheduleAll(this)
         configureSystemBarsForLegacyDevices()
-
         setContentView(R.layout.activity_main)
 
         if (savedInstanceState != null) {
             currentFragmentId = savedInstanceState.getInt(KEY_CURRENT_FRAGMENT_ID, View.NO_ID)
-            currentFragment =
-                supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
         }
 
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setOnRefreshListener {
             if (isRefreshEnabled()) {
-                (currentFragment as? RefreshableFragment)?.onRefresh() ?: run {
-                    swipeRefreshLayout.isRefreshing = false
-                }
-            } else {
-                swipeRefreshLayout.isRefreshing = false
-            }
+                (currentFragment as? RefreshableFragment)?.onRefresh()
+                    ?: run { swipeRefreshLayout.isRefreshing = false }
+            } else swipeRefreshLayout.isRefreshing = false
         }
         swipeRefreshLayout.setDistanceToTriggerSync(250)
 
         val toolbar: MaterialToolbar = findViewById(R.id.topAppBar)
         setSupportActionBar(toolbar)
-
         ViewCompat.setOnApplyWindowInsetsListener(toolbar) { v, insets ->
-            val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            v.setPadding(v.paddingLeft, statusBarHeight, v.paddingRight, v.paddingBottom)
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
             insets
         }
 
         bottomNav = findViewById(R.id.bottom_navigation)
         bottomNavContainer = findViewById(R.id.bottom_nav_container)
         navRail = findViewById(R.id.navigation_rail)
+        navRailContainer = findViewById(R.id.navigation_rail_container)
 
         ViewCompat.setOnApplyWindowInsetsListener(bottomNavContainer) { v, insets ->
-            val systemBarsInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val layoutParams = v.layoutParams as ViewGroup.MarginLayoutParams
-            val originalMarginBottom = (20 * resources.displayMetrics.density).toInt()
-            layoutParams.bottomMargin = originalMarginBottom + systemBarsInsets.bottom
-            v.layoutParams = layoutParams
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val lp = v.layoutParams as ViewGroup.MarginLayoutParams
+            lp.bottomMargin = (20 * resources.displayMetrics.density).toInt() + bars.bottom
+            v.layoutParams = lp
             insets
         }
 
         val rootView = findViewById<View>(R.id.main)
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, 0, bars.right, 0)
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootView)
+
         rootView.viewTreeObserver.addOnGlobalLayoutListener(object :
             ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
@@ -186,85 +172,101 @@ class MainActivity : AppCompatActivity() {
                 rootView.viewTreeObserver.removeOnGlobalLayoutListener(this)
                 isLayoutReady = true
                 configureNavigationForDevice()
-                // ★ BUG 53: handleIntent só roda UMA VEZ, evitando ping-pong
-                // após rotação de tela.
                 if (savedInstanceState == null) handleIntent(intent)
             }
         })
 
-        if (savedInstanceState == null) {
-            navigateToHome()
-            checkForUpdateOnOpen()
+        if (savedInstanceState == null) { navigateToHome(); checkForUpdateOnOpen() }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!isLayoutReady) return
+        val anterior = lastTabletMode
+        configureNavigationForDevice()
+        updateMenuSelection(currentFragmentId)
+        updateRefreshLayoutState()
+        ViewCompat.requestApplyInsets(findViewById(R.id.main))
+        val atual = lastTabletMode
+        if (anterior != null && atual != null && anterior != atual) {
+            aoMudarModoLayout(atual)
+        }
+    }
+
+    /** detach + attach em transactions SEPARADAS → recria a view, preserva a instância. */
+    private fun recriarViewDoFragmento(frag: Fragment) {
+        if (!frag.isAdded || supportFragmentManager.isStateSaved) return
+        runCatching {
+            supportFragmentManager.beginTransaction().detach(frag).commitNowAllowingStateLoss()
+            supportFragmentManager.beginTransaction().attach(frag).commitNowAllowingStateLoss()
+        }.onFailure { Log.w(TAG, "Falha ao re-inflar fragmento na rotação", it) }
+    }
+
+    private fun aoMudarModoLayout(tabletAgora: Boolean) {
+        val frag = currentFragment ?: return
+        when {
+            // Tela cheia (portrait) → painel lateral (land): volta ao calendário.
+            frag is MateriadeProva && tabletAgora -> {
+                supportFragmentManager.popBackStackImmediate()
+                currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+                currentFragmentId = R.id.option_calendario_provas
+                updateMenuSelection(currentFragmentId)
+                updateRefreshLayoutState()
+            }
+            frag is WebViewFragment -> Unit
+            frag is BoletosFragment || frag is MoreFragment -> Unit
+            // ★ Calendário: re-infla e, se for land→portrait com detalhe aberto,
+            //   promove o detalhe a tela cheia EXPLICITAMENTE (sem post órfão).
+            frag is CalendarioProvas -> {
+                frag.reinflandoPorRotacao = true
+                recriarViewDoFragmento(frag)
+                if (!tabletAgora) {
+                    frag.criarDetalheFullscreen()?.let { openCustomFragment(it) }
+                }
+            }
+            else -> recriarViewDoFragmento(frag)
         }
     }
 
     override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // ★ BUG 23: reporta o resultado ao PermissionHelper
         PermissionHelper.onPermissionResult(this, requestCode)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                try {
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                        REQUEST_NOTIFICATION_PERMISSION
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "Erro ao solicitar permissão de notificação", e)
-                }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATION_PERMISSION
+                )
             }
         }
     }
 
-    /**
-     * ★ BUG 47: era chamada suspend mas bloqueante por dentro (sonda nativa).
-     * Agora é sempre chamada em Dispatchers.IO.
-     */
-    suspend fun isOnline(): Boolean = withContext(Dispatchers.IO) {
-        NetworkChecker.isOnline()
-    }
+    suspend fun isOnline(): Boolean = withContext(Dispatchers.IO) { NetworkChecker.isOnline() }
 
     suspend fun checkConnectionAndSession(): String {
         val status = SessionManager.checkConnectionAndSession()
         if (status == SessionManager.STATUS_LOGIN_NEEDED && !isFinishing && !isDestroyed) {
-            withContext(Dispatchers.Main) { launchLogin(fromSessionExpiry = true) }
+            withContext(Dispatchers.Main) { launchLogin(true) }
         }
         return status
     }
 
-    /**
-     * ★ BUG 5 e 54: invalida a sessão local e limpa o flag de login,
-     * evitando loop LoginActivity ↔ MainActivity quando as credenciais
-     * salvas são inválidas.
-     */
-    /** ★ PROBLEMA 3: re-login silencioso antes de incomodar o usuário. */
     private fun attemptSilentLogin() {
         appScope.launch {
             val result = withContext(Dispatchers.IO) { RustSession.ensureFeiSession() }
             if (isFinishing || isDestroyed) return@launch
             when (result) {
-                is SessionResult.Ok -> {
-                    CredentialsStore.setLoggedIn(this@MainActivity, true)
-                    recreate()
-                }
-                SessionResult.NoCredentials -> launchLogin(fromSessionExpiry = false)
-                else -> {
-                    // Rede/auth temporária: entra no app em modo offline com cache.
-                    // Nunca marca logout por isso.
-                    CredentialsStore.setLoggedIn(this@MainActivity, true)
-                    recreate()
-                }
+                is SessionResult.Ok -> { CredentialsStore.setLoggedIn(this@MainActivity, true); recreate() }
+                SessionResult.NoCredentials -> launchLogin(false)
+                else -> { CredentialsStore.setLoggedIn(this@MainActivity, true); recreate() }
             }
         }
     }
@@ -273,36 +275,26 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (fromSessionExpiry) {
             appScope.launch {
-                SessionManager.invalidateLocalSession(
-                    clearData = false,
-                    markLoggedOut = true
-                )
+                SessionManager.invalidateLocalSession(clearData = false, markLoggedOut = true)
                 openLoginScreen(true)
             }
-        } else {
-            openLoginScreen(false)
-        }
+        } else openLoginScreen(false)
     }
 
     private fun openLoginScreen(fromSessionExpiry: Boolean) {
         if (isFinishing || isDestroyed) return
-        startActivity(
-            Intent(this, LoginActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                putExtra(LoginActivity.EXTRA_FROM_SESSION_EXPIRY, fromSessionExpiry)
-            }
-        )
+        startActivity(Intent(this, LoginActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            putExtra(LoginActivity.EXTRA_FROM_SESSION_EXPIRY, fromSessionExpiry)
+        })
         finish()
     }
 
     override fun onResume() {
         super.onResume()
-        if (isFinishing || isDestroyed || loginAttempted) return   // ★ guarda
+        if (isFinishing || isDestroyed || loginAttempted) return
         requestNotificationPermissionIfNeeded()
-        if (isLayoutReady) {
-            configureNavigationForDevice()
-            invalidateOptionsMenu()
-        }
+        if (isLayoutReady) { configureNavigationForDevice(); invalidateOptionsMenu() }
         lifecycleScope.launch { checkConnectionAndSession() }
     }
 
@@ -311,11 +303,9 @@ class MainActivity : AppCompatActivity() {
         outState.putInt(KEY_CURRENT_FRAGMENT_ID, currentFragmentId)
     }
 
-    private fun isRefreshEnabled(): Boolean {
-        return when {
-            currentFragmentId == View.NO_ID -> currentFragment is RefreshableFragment
-            else -> REFRESHABLE_FRAGMENTS.contains(currentFragmentId)
-        }
+    private fun isRefreshEnabled(): Boolean = when {
+        currentFragmentId == View.NO_ID -> currentFragment is RefreshableFragment
+        else -> REFRESHABLE_FRAGMENTS.contains(currentFragmentId)
     }
 
     private fun updateRefreshLayoutState() {
@@ -329,10 +319,9 @@ class MainActivity : AppCompatActivity() {
 
     fun showBottomNavigation() {
         if (::bottomNavContainer.isInitialized && bottomNavContainer.isVisible) {
-            val layoutParams = bottomNavContainer.layoutParams as? CoordinatorLayout.LayoutParams
+            val lp = bottomNavContainer.layoutParams as? CoordinatorLayout.LayoutParams
             @Suppress("UNCHECKED_CAST")
-            val behavior = layoutParams?.behavior as? HideBottomViewOnScrollBehavior<View>
-            behavior?.slideUp(bottomNavContainer)
+            (lp?.behavior as? HideBottomViewOnScrollBehavior<View>)?.slideUp(bottomNavContainer)
         }
     }
 
@@ -342,16 +331,10 @@ class MainActivity : AppCompatActivity() {
         if (isLayoutReady) handleIntent(intent)
     }
 
-    /**
-     * ★ BUG 53: limpa o extra "destination" após consumir, evitando que
-     * rotação de tela re-navegue.
-     */
     private fun handleIntent(intent: Intent?) {
         val destination = intent?.getStringExtra("destination")
         if (destination == null) {
-            val hasRestoredFragment =
-                supportFragmentManager.findFragmentById(R.id.nav_host_fragment) != null
-            if (!hasRestoredFragment) navigateToHome()
+            if (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) == null) navigateToHome()
             return
         }
         intent.removeExtra("destination")
@@ -383,56 +366,51 @@ class MainActivity : AppCompatActivity() {
         }
         currentFragment = fragment
         currentFragmentId = fragmentId
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.nav_host_fragment, fragment)
-            .commit()
+        supportFragmentManager.beginTransaction().replace(R.id.nav_host_fragment, fragment).commit()
         updateMenuSelection(fragmentId)
         updateRefreshLayoutState()
         showBottomNavigation()
     }
 
     private fun updateMenuSelection(fragmentId: Int) {
-        if (isUpdatingSelection) return
-        if (isModoResponsavel) return
+        if (isUpdatingSelection || isModoResponsavel) return
         isUpdatingSelection = true
         runOnUiThread {
             try {
                 if (resources.getBoolean(R.bool.isTablet)) {
                     if (navRail.selectedItemId != fragmentId) navRail.selectedItemId = fragmentId
                 } else {
-                    if (bottomNav.selectedItemId != fragmentId) bottomNav.selectedItemId =
-                        fragmentId
+                    if (bottomNav.selectedItemId != fragmentId) bottomNav.selectedItemId = fragmentId
                 }
-            } finally {
-                isUpdatingSelection = false
-            }
+            } finally { isUpdatingSelection = false }
         }
     }
 
     private fun configureNavigationForDevice() {
+        val isTablet = resources.getBoolean(R.bool.isTablet)
+        lastTabletMode = isTablet
         if (isModoResponsavel) {
-            navRail.visibility = View.GONE
+            navRailContainer.visibility = View.GONE
             bottomNavContainer.visibility = View.GONE
             return
         }
-        val isTablet = resources.getBoolean(R.bool.isTablet)
         if (isTablet) {
             bottomNavContainer.visibility = View.GONE
-            navRail.visibility = View.VISIBLE
+            navRailContainer.visibility = View.VISIBLE
             navRail.setOnItemSelectedListener { item ->
-                if (!isUpdatingSelection) openFragment(item.itemId)
-                true
+                if (!isUpdatingSelection) openFragment(item.itemId); true
             }
         } else {
-            navRail.visibility = View.GONE
+            navRailContainer.visibility = View.GONE
             bottomNavContainer.visibility = View.VISIBLE
             bottomNav.setOnItemSelectedListener { item ->
-                if (!isUpdatingSelection) openFragment(item.itemId)
-                true
+                if (!isUpdatingSelection) openFragment(item.itemId); true
             }
             if (!isKeypadListenerAdded) {
                 val rootView: View = findViewById(R.id.main)
                 rootView.viewTreeObserver.addOnGlobalLayoutListener {
+                    if (isModoResponsavel) return@addOnGlobalLayoutListener
+                    if (resources.getBoolean(R.bool.isTablet)) return@addOnGlobalLayoutListener
                     val r = Rect()
                     rootView.getWindowVisibleDisplayFrame(r)
                     val screenHeight = rootView.rootView.height
@@ -460,34 +438,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.top_app_bar_menu, menu)
-        return true
+        menuInflater.inflate(R.menu.top_app_bar_menu, menu); return true
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_settings -> {
-                startActivity(Intent(this, SettingsActivity::class.java))
-                true
-            }
-            R.id.action_profile -> {
-                openFragment(R.id.action_profile)
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.action_settings -> { startActivity(Intent(this, SettingsActivity::class.java)); true }
+        R.id.action_profile -> { openFragment(R.id.action_profile); true }
+        else -> super.onOptionsItemSelected(item)
     }
 
     fun navigateToHome() {
-        if (isModoResponsavel) {
-            openFragment(R.id.option_boletos)
-        } else {
+        if (isModoResponsavel) openFragment(R.id.option_boletos)
+        else {
             openFragment(R.id.navigation_home)
-            if (::bottomNavContainer.isInitialized) {
-                bottomNavContainer.postDelayed({
-                    showBottomNavigation()
-                }, 100)
-            }
+            if (::bottomNavContainer.isInitialized)
+                bottomNavContainer.postDelayed({ showBottomNavigation() }, 100)
         }
     }
 
@@ -495,91 +460,50 @@ class MainActivity : AppCompatActivity() {
         if (hasCheckedUpdateOnOpen || isFinishing || isDestroyed) return
         hasCheckedUpdateOnOpen = true
         lifecycleScope.launch {
-            // ★ BUG 47: já está dentro do scope Main, então isOnline() é suspend
-            // e não trava a main thread.
             if (!isOnline()) return@launch
-            UpdateChecker.checkForUpdate(
-                this@MainActivity,
-                true,
-                object : UpdateChecker.UpdateListener {
-                    override fun onUpdateAvailable(
-                        url: String, version: String, releaseNotes: String
-                    ) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed)
-                                showUpdatePrePrompt(url, version, releaseNotes)
-                        }
-                    }
-                    override fun onUpToDate() {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) resetUpdateSkipCount()
-                        }
-                    }
-                    override fun onError(message: String) {
-                        Log.w(TAG, "UpdateChecker onError: $message")
-                    }
+            UpdateChecker.checkForUpdate(this@MainActivity, true, object : UpdateChecker.UpdateListener {
+                override fun onUpdateAvailable(url: String, version: String, releaseNotes: String) {
+                    runOnUiThread { if (!isFinishing && !isDestroyed) showUpdatePrePrompt(url, version, releaseNotes) }
                 }
-            )
+                override fun onUpToDate() { runOnUiThread { if (!isFinishing && !isDestroyed) resetUpdateSkipCount() } }
+                override fun onError(message: String) { Log.w(TAG, "UpdateChecker onError: $message") }
+            })
         }
     }
 
-    private fun showUpdatePrePrompt(
-        apkUrl: String, version: String, releaseNotes: String
-    ) {
+    private fun showUpdatePrePrompt(apkUrl: String, version: String, releaseNotes: String) {
         if (isFinishing || isDestroyed) return
-        val skipCount = getUpdateSkipCount(version)
-        val forced = skipCount >= MAX_UPDATE_SKIPS
+        val forced = getUpdateSkipCount(version) >= MAX_UPDATE_SKIPS
         val builder = MaterialAlertDialogBuilder(this)
-        builder.setTitle(getString(R.string.update_available_title))
-        builder.setMessage(getString(R.string.update_available_message))
-        builder.setCancelable(false)
-        builder.setPositiveButton(getString(R.string.sim)) { _, _ ->
-            showUpdateReleasePrompt(apkUrl, version, releaseNotes, forced)
-        }
-        if (forced) {
-            builder.setNegativeButton(getString(R.string.nao), null)
-        } else {
-            builder.setNegativeButton(getString(R.string.nao)) { _, _ ->
-                registerUpdateSkip(version)
-            }
-        }
+            .setTitle(getString(R.string.update_available_title))
+            .setMessage(getString(R.string.update_available_message))
+            .setCancelable(false)
+            .setPositiveButton(getString(R.string.sim)) { _, _ -> showUpdateReleasePrompt(apkUrl, version, releaseNotes, forced) }
+        if (forced) builder.setNegativeButton(getString(R.string.nao), null)
+        else builder.setNegativeButton(getString(R.string.nao)) { _, _ -> registerUpdateSkip(version) }
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {
-            if (forced) {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
-                    isEnabled = false
-                    isClickable = false
-                    alpha = 0.4f
-                }
+            if (forced) dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                isEnabled = false; isClickable = false; alpha = 0.4f
             }
         }
         dialog.show()
     }
 
-    private fun showUpdateReleasePrompt(
-        apkUrl: String, version: String, releaseNotes: String, forced: Boolean
-    ) {
+    private fun showUpdateReleasePrompt(apkUrl: String, version: String, releaseNotes: String, forced: Boolean) {
         if (isFinishing || isDestroyed) return
         val builder = MaterialAlertDialogBuilder(this)
-        builder.setTitle(getString(R.string.settings_update_titulo, version))
-        builder.setMessage(
-            getString(R.string.settings_update_mensagem, releaseNotes)
-        )
-        builder.setCancelable(false)
-        builder.setPositiveButton(getString(R.string.sim)) { _, _ ->
-            startManualDownload(apkUrl, forced)
-        }
-        builder.setNegativeButton(getString(R.string.nao), null)
+            .setTitle(getString(R.string.settings_update_titulo, version))
+            .setMessage(getString(R.string.settings_update_mensagem, releaseNotes))
+            .setCancelable(false)
+            .setPositiveButton(getString(R.string.sim)) { _, _ -> updateDownloader.startDownload(apkUrl, forced) }
+            .setNegativeButton(getString(R.string.nao), null)
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {
-            if (forced) {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
-                    isEnabled = false
-                    isClickable = false
-                    alpha = 0.4f
-                }
+            if (forced) dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                isEnabled = false; isClickable = false; alpha = 0.4f
             }
         }
         dialog.show()
@@ -587,108 +511,72 @@ class MainActivity : AppCompatActivity() {
 
     private fun getUpdateSkipCount(latestVersion: String): Int {
         val prefs = getSharedPreferences(UPDATE_PROMPT_PREFS, MODE_PRIVATE)
-        val skippedVersion = prefs.getString(KEY_LAST_SKIPPED_VERSION, "")
-        val currentVersion = BuildConfig.VERSION_NAME
-        if (skippedVersion.isNullOrEmpty()) return 0
-        if (skippedVersion != latestVersion) return 0
-        if (UpdateChecker.isVersionGreater(currentVersion, skippedVersion)) return 0
+        val skipped = prefs.getString(KEY_LAST_SKIPPED_VERSION, "")
+        if (skipped.isNullOrEmpty() || skipped != latestVersion) return 0
+        if (UpdateChecker.isVersionGreater(BuildConfig.VERSION_NAME, skipped)) return 0
         return prefs.getInt(KEY_UPDATE_SKIP_COUNT, 0)
     }
 
     private fun registerUpdateSkip(version: String) {
         val prefs = getSharedPreferences(UPDATE_PROMPT_PREFS, MODE_PRIVATE)
-        val currentCount = getUpdateSkipCount(version)
-        if (currentCount >= MAX_UPDATE_SKIPS) return
-        prefs.edit {
-            putInt(KEY_UPDATE_SKIP_COUNT, currentCount + 1)
-            putString(KEY_LAST_SKIPPED_VERSION, version)
-        }
+        val count = getUpdateSkipCount(version)
+        if (count >= MAX_UPDATE_SKIPS) return
+        prefs.edit { putInt(KEY_UPDATE_SKIP_COUNT, count + 1); putString(KEY_LAST_SKIPPED_VERSION, version) }
     }
 
     private fun resetUpdateSkipCount() {
         getSharedPreferences(UPDATE_PROMPT_PREFS, MODE_PRIVATE).edit {
-            putInt(KEY_UPDATE_SKIP_COUNT, 0)
-            putString(KEY_LAST_SKIPPED_VERSION, "")
+            putInt(KEY_UPDATE_SKIP_COUNT, 0); putString(KEY_LAST_SKIPPED_VERSION, "")
         }
-    }
-
-    private fun startManualDownload(apkUrl: String, forced: Boolean) {
-        updateDownloader.startDownload(apkUrl, forced)
     }
 
     @SuppressLint("ObsoleteSdkInt")
     private fun configureSystemBarsForLegacyDevices() {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            val isDarkMode = when (AppCompatDelegate.getDefaultNightMode()) {
-                AppCompatDelegate.MODE_NIGHT_YES -> true
-                AppCompatDelegate.MODE_NIGHT_NO -> false
-                else -> {
-                    val currentNightMode =
-                        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                    currentNightMode == Configuration.UI_MODE_NIGHT_YES
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                window.apply {
-                    @Suppress("DEPRECATION") clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-                    addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-                        @Suppress("DEPRECATION")
-                        statusBarColor = Color.BLACK
-                        @Suppress("DEPRECATION")
-                        navigationBarColor = Color.BLACK
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            @Suppress("DEPRECATION")
-                            var flags = decorView.systemUiVisibility
-                            @Suppress("DEPRECATION")
-                            flags = flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                            @Suppress("DEPRECATION")
-                            decorView.systemUiVisibility = flags
-                        }
-                    } else {
-                        @Suppress("DEPRECATION")
-                        navigationBarColor = if (isDarkMode) {
-                            ContextCompat.getColor(
-                                this@MainActivity, R.color.nav_bar_dark
-                            )
-                        } else {
-                            ContextCompat.getColor(
-                                this@MainActivity, R.color.nav_bar_light
-                            )
-                        }
-                    }
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                @Suppress("DEPRECATION")
-                var flags = window.decorView.systemUiVisibility
-                if (isDarkMode) {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return
+        val isDarkMode = when (AppCompatDelegate.getDefaultNightMode()) {
+            AppCompatDelegate.MODE_NIGHT_YES -> true
+            AppCompatDelegate.MODE_NIGHT_NO -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+        }
+        window.apply {
+            @Suppress("DEPRECATION") clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
+                @Suppress("DEPRECATION") statusBarColor = Color.BLACK
+                @Suppress("DEPRECATION") navigationBarColor = Color.BLACK
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     @Suppress("DEPRECATION")
-                    flags = flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                } else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1) {
-                    @Suppress("DEPRECATION")
-                    flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    decorView.systemUiVisibility =
+                        decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
                 }
+            } else {
                 @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = flags
+                navigationBarColor = ContextCompat.getColor(
+                    this@MainActivity, if (isDarkMode) R.color.nav_bar_dark else R.color.nav_bar_light
+                )
             }
-            if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                @Suppress("DEPRECATION")
-                var flags = window.decorView.systemUiVisibility
-                @Suppress("DEPRECATION")
-                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = flags
-            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            var flags = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            flags = if (isDarkMode) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1)
+                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags
+            @Suppress("DEPRECATION") window.decorView.systemUiVisibility = flags
+        }
+        if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         updateScope.cancel()
-        if (::updateDownloader.isInitialized) {
-            updateDownloader.destroy()
-        }
+        if (::updateDownloader.isInitialized) updateDownloader.destroy()
         appScope.cancel()
     }
 }

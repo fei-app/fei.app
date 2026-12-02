@@ -37,10 +37,8 @@ object OpenFeiCore {
     private external fun nativeFetchPerfil(): String
     private external fun nativeFetchProvasFei(): String
     private external fun nativeFetchBoletos(): String
-    private external fun nativeFetchCarousel(): String
     private external fun nativeDownloadBoleto(tituloId: String, vencimento: String, outDir: String): String
     private external fun nativeFetchEventosMoodle(user: String, pass: String): String
-
     private external fun nativeDownloadAnexoMoodle(
         user: String, pass: String, url: String, nome: String, outDir: String
     ): String
@@ -74,7 +72,6 @@ object OpenFeiCore {
     ): CoreResult<T> {
         // O próprio login/logout não pode disparar renovação (recursão).
         if (SessionGuardBridge.isRenewing()) return original
-
         Log.w(TAG, "SESSION_EXPIRED detectado — renovando sessão e repetindo a chamada")
         val renewed = SessionGuardBridge.renewBlocking()
         if (!renewed) {
@@ -109,7 +106,6 @@ object OpenFeiCore {
             }
             val data = obj.opt("data")
                 ?: return CoreResult.Error("Dados ausentes", "PARSE")
-
             val type = object : TypeToken<T>() {}.type
             val parsed: T = gson.fromJson(data.toString(), type)
             CoreResult.Success(parsed)
@@ -133,7 +129,6 @@ object OpenFeiCore {
             }
             val data = obj.optJSONArray("data")
                 ?: return CoreResult.Error("Dados ausentes", "PARSE")
-
             val type = object : TypeToken<List<T>>() {}.type
             val parsed: List<T> = gson.fromJson(data.toString(), type)
             CoreResult.Success(parsed)
@@ -174,9 +169,6 @@ object OpenFeiCore {
 
     fun fetchBoletos(): CoreResult<List<CoreBoleto>> =
         guarded { parseList(nativeFetchBoletos()) }
-
-    fun fetchCarousel(): CoreResult<List<CoreCarouselItem>> =
-        guarded { parseList(nativeFetchCarousel()) }
 
     fun downloadBoleto(tituloId: String, vencimento: String, outDir: String): CoreResult<CoreDownloadBoletoResult> =
         guarded { parseObject(nativeDownloadBoleto(tituloId, vencimento, outDir)) }

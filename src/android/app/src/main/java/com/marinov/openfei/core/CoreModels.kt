@@ -85,11 +85,6 @@ data class CoreBoleto(
     val tituloId: String = ""
 )
 
-data class CoreCarouselItem(
-    val imageUrl: String? = null,
-    val linkUrl: String? = null
-)
-
 data class CoreDownloadAnexoResult(
     val path: String = "",
     val size: Long = 0L,
