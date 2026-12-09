@@ -1,4 +1,4 @@
-use chrono::{Datelike, TimeZone};
+use chrono::Datelike;
 use scraper::{ElementRef, Html, Selector};
 use std::collections::HashMap;
 
