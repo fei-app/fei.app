@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.marinov.openfei.cache.CacheHelper
+import com.marinov.openfei.data.AgendaYearReset
 import com.marinov.openfei.data.CalendarioRepository
 import com.marinov.openfei.data.IgnoredEvents
 import com.marinov.openfei.data.ProvaCalendario
@@ -31,13 +32,11 @@ object CalendarSyncManager {
     private const val TAG = "CalendarSyncManager"
     private const val PREFS_NAME = "CalendarSyncPrefs"
     private const val KEY_ENABLED = "exibir_eventos_agenda_sistema"
-
     private const val ACCOUNT_NAME = "com.marinov.openfei.calendar"
     private const val ACCOUNT_TYPE = CalendarContract.ACCOUNT_TYPE_LOCAL
     private const val CALENDAR_NAME = "OpenFEI - Provas e Tarefas"
     private const val EVENT_URI_PREFIX = "openfei://event/"
     private const val CALENDAR_COLOR = 0xFF3F51B5.toInt()
-
     private val REMINDER_MINUTES = listOf(360, 1440, 2880, 4320)
 
     /**
@@ -89,6 +88,9 @@ object CalendarSyncManager {
     }
 
     suspend fun syncIfNeeded(context: Context, fetchOnline: Boolean = false, force: Boolean = false) {
+        // ★ VIRADA DE ANO: garante reset antes de qualquer rebuild.
+        runCatching { AgendaYearReset.checkAndReset(context) }
+
         if (!isEnabled(context) || !hasCalendarPermission(context)) {
             Log.d(TAG, "syncIfNeeded abortado (disabled ou sem permissão)")
             return
@@ -107,6 +109,9 @@ object CalendarSyncManager {
     }
 
     suspend fun syncCached(context: Context, force: Boolean = false, allowDeleteMissing: Boolean = false) {
+        // ★ VIRADA DE ANO: garante reset antes de qualquer rebuild.
+        runCatching { AgendaYearReset.checkAndReset(context) }
+
         if (!isEnabled(context) || !hasCalendarPermission(context)) return
         withContext(Dispatchers.IO) {
             try {
@@ -152,6 +157,7 @@ object CalendarSyncManager {
             Log.w(TAG, "rebuild ignorado: 0 eventos válidos (proteção de dados nulos)")
             return
         }
+
         val visiveis = eventos.filterNot { IgnoredEvents.isIgnored(context, it) }
 
         deleteAllAppEvents(context)
@@ -166,6 +172,7 @@ object CalendarSyncManager {
 
         val currentYear = ZonedDateTime.now(ZoneId.systemDefault()).year
         val items = buildEventItems(visiveis, currentYear)
+
         val ops = ArrayList<ContentProviderOperation>()
         for (item in items) {
             val index = ops.size
@@ -175,6 +182,7 @@ object CalendarSyncManager {
             )
             addReminderOps(ops, eventId = null, eventIndex = index)
         }
+
         try {
             if (ops.isNotEmpty()) {
                 ops.chunked(200).forEach { chunk ->
@@ -196,6 +204,7 @@ object CalendarSyncManager {
             if (!end.isAfter(start)) continue
             parsed.add(Parsed(prova, start, end))
         }
+
         val sorted = parsed.sortedWith(compareBy({ IgnoredEvents.key(it.prova) }, { it.start.toEpochSecond() }, { it.prova.nomeDisciplina }))
         val occurrence = HashMap<String, Int>()
         val result = mutableListOf<CalendarEventItem>()
@@ -223,9 +232,11 @@ object CalendarSyncManager {
             val y = parts[2].toIntOrNull() ?: return null
             if (y != currentYear) return null else y
         } else currentYear
+
         val m = Regex("(\\d{2}):(\\d{2})").find(prova.hora)
         val hour = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val minute = m?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+
         return try {
             ZonedDateTime.of(LocalDateTime.of(year, month, day, hour, minute, 0), ZoneId.systemDefault())
         } catch (_: Exception) { null }

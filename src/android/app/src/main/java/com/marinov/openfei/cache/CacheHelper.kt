@@ -14,6 +14,7 @@ import com.marinov.openfei.data.ProvaCalendario
 import java.io.File
 
 object CacheHelper {
+
     private const val PREFS_NAME = "DadosFEI"
     private lateinit var appContext: Context
 
@@ -168,6 +169,22 @@ object CacheHelper {
     }
 
     // ===================== LIMPEZA =====================
+
+    /**
+     * ★ VIRADA DE ANO: limpa SOMENTE a agenda (provas FEI + eventos Moodle)
+     * e seus timestamps. Notas, aulas, boletos, perfil e disciplinas ficam.
+     * Chamado pelo AgendaYearReset.
+     */
+    fun clearAgendaCache() {
+        prefs.edit {
+            remove(KEY_PROVAS_FEI)
+            remove(KEY_EVENTOS_MOODLE)
+            remove(KEY_LAST_UPDATE_PROVAS_FEI)
+            remove(KEY_LAST_UPDATE_EVENTOS_MOODLE)
+            remove(KEY_LAST_UPDATE_CALENDARIO_PROVAS)
+        }
+    }
+
     /**
      * ★ BUGFIX: remove TODOS os caches (arquivos + SharedPreferences).
      * ★ BUG 80: também apaga os baselines — sem isso, o próximo sync

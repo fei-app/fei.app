@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Detalhe da prova/tarefa.
+  ★ UI FIX: o layout antigo usava marginTop absolutos (70dp / 110dp / 160dp)
+  dentro de um CoordinatorLayout. Com a escala de fonte grande do sistema,
+  o título quebrava em várias linhas e invadia a barra de ícones.
+  Agora TUDO vive numa única coluna vertical dentro de NestedScrollView:
+  cada elemento empurra o próximo, em qualquer escala de fonte.
+  Os IDs foram preservados — MateriadeProva.kt não precisa mudar.
+-->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -6,88 +15,112 @@
     android:layout_height="match_parent"
     android:background="@color/fundocartao">
 
-    <TextView
-        android:id="@+id/txt_titulo"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="16dp"
-        android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6"
-        android:textColor="?attr/colorPrimary"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/barra_compartilhamento"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="70dp"
-        android:orientation="horizontal"
-        android:layout_marginHorizontal="8dp"
-        android:visibility="gone">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_whatsapp"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="40dp" android:layout_height="40dp"
-            app:icon="@drawable/ic_whatsapp" app:iconSize="24dp"
-            app:iconTint="?attr/colorPrimary" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_chatgpt"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="40dp" android:layout_height="40dp"
-            android:layout_marginStart="2dp"
-            app:icon="@drawable/ic_chatgpt" app:iconSize="24dp"
-            app:iconTint="?attr/colorPrimary" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_claude"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="40dp" android:layout_height="40dp"
-            android:layout_marginStart="2dp"
-            app:icon="@drawable/ic_claude" app:iconSize="24dp" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_perplexity"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="40dp" android:layout_height="40dp"
-            android:layout_marginStart="2dp"
-            app:icon="@drawable/ic_perplexity" app:iconSize="24dp" />
-    </LinearLayout>
-
-    <!-- ★ Botão texto (sem ícone) abaixo da barra de ícones -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_ignorar_evento"
-        style="@style/Widget.Material3.Button.TextButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="110dp"
-        android:layout_marginHorizontal="12dp"
-        android:text="@string/evento_ignorar"
-        android:textColor="?attr/colorError"
-        android:visibility="gone" />
-
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="160dp"
-        android:paddingHorizontal="16dp"
-        android:paddingBottom="8dp">
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:paddingBottom="?attr/actionBarSize">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="8dp">
 
+            <!-- Título: wrap_content, quebra linha livremente -->
+            <TextView
+                android:id="@+id/txt_titulo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6"
+                android:textColor="?attr/colorPrimary"
+                android:visibility="gone" />
+
+            <!-- Barra de compartilhamento: SEMPRE abaixo do título -->
+            <LinearLayout
+                android:id="@+id/barra_compartilhamento"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_whatsapp"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    app:icon="@drawable/ic_whatsapp"
+                    app:iconSize="24dp"
+                    app:iconTint="?attr/colorPrimary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_chatgpt"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="2dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    app:icon="@drawable/ic_chatgpt"
+                    app:iconSize="24dp"
+                    app:iconTint="?attr/colorPrimary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_claude"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="2dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    app:icon="@drawable/ic_claude"
+                    app:iconSize="24dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_perplexity"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="2dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    app:icon="@drawable/ic_perplexity"
+                    app:iconSize="24dp" />
+            </LinearLayout>
+
+            <!-- Botão ignorar/restaurar: SEMPRE abaixo da barra -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_ignorar_evento"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/evento_ignorar"
+                android:textColor="?attr/colorError"
+                android:visibility="gone" />
+
+            <!-- Anexos -->
             <LinearLayout
                 android:id="@+id/container_anexos"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
                 android:orientation="vertical"
                 android:paddingBottom="12dp"
                 android:visibility="gone" />
 
+            <!-- Conteúdo/descrição -->
             <TextView
                 android:id="@+id/txt_conteudo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:textSize="16sp"
                 android:lineSpacingMultiplier="1.25"
                 android:textColor="?attr/colorOnSurface"
@@ -95,6 +128,7 @@
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
+    <!-- Overlays (erro / loading) continuam irmãos no CoordinatorLayout -->
     <TextView
         android:id="@+id/txt_erro"
         android:layout_width="match_parent"

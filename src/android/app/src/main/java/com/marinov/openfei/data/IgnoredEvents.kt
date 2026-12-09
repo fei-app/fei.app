@@ -9,6 +9,9 @@ import androidx.core.content.edit
  *  - some da lista geral do calendário (filtros de tipo/Todos);
  *  - some da agenda do sistema (rebuild ignora);
  *  - aparece apenas no filtro "Ignorados".
+ *
+ * ★ VIRADA DE ANO: clearAll() apaga TODAS as chaves (inclusive órfãs de
+ * eventos que o professor apagou), chamado pelo AgendaYearReset.
  */
 object IgnoredEvents {
 
@@ -47,5 +50,11 @@ object IgnoredEvents {
     fun unignoreKey(context: Context, key: String) {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit { putStringSet(KEY_SET, keys(context) - key) }
+    }
+
+    fun clearAll(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit { remove(KEY_SET) }
     }
 }

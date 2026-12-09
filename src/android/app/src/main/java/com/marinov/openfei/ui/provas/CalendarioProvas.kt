@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.marinov.openfei.R
 import com.marinov.openfei.background.CalendarSyncManager
+import com.marinov.openfei.data.AgendaYearReset
 import com.marinov.openfei.data.IgnoredEvents
 import com.marinov.openfei.data.CalendarioRepository
 import com.marinov.openfei.data.ProvaCalendario
@@ -61,8 +62,6 @@ class CalendarioProvas : Fragment() {
     /**
      * ★ Estado explícito de loading. Enquanto true, NENHUMA mensagem de
      * "sem provas" / "sem dados" nem a lista podem aparecer — só o spinner.
-     * Antes, aplicarFiltros() revelava o texto de vazio se o usuário trocasse
-     * o mês/filtro durante o carregamento.
      */
     private var carregando = false
 
@@ -73,6 +72,7 @@ class CalendarioProvas : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (!isAdded) return
+
         recyclerProvas = view.findViewById(R.id.recyclerProvas)
         progressBar = view.findViewById(R.id.progress_circular)
         barOffline = view.findViewById(R.id.barOffline)
@@ -84,6 +84,7 @@ class CalendarioProvas : Fragment() {
 
         configurarSpinnerMeses(preservarMes = dadosCarregados)
         setupRecyclerView()
+
         btnLogin.setOnClickListener { carregarDados() }
         btnFiltro.setOnClickListener { mostrarMenuFiltro(it) }
 
@@ -224,18 +225,28 @@ class CalendarioProvas : Fragment() {
 
     private fun carregarDados() {
         lifecycleScope.launch {
+            // ★ VIRADA DE ANO: antes de ler o cache, garante que dados do ano
+            // velho (e flags de ignorados) foram descartados. Custo zero se
+            // o ano não mudou.
+            val appCtx = context?.applicationContext ?: return@launch
+            runCatching { AgendaYearReset.checkAndReset(appCtx) }
+            if (!isAdded) return@launch
+
             val cached = withContext(Dispatchers.IO) {
                 Pair(CalendarioRepository.obterProvasFEICache(), CalendarioRepository.obterEventosMoodleCache())
             }
             if (!isAdded) return@launch
+
             todasProvasFEI = cached.first
             todosEventosMoodle = cached.second
             dadosCarregados = true
             val temCache = todasProvasFEI.isNotEmpty() || todosEventosMoodle.isNotEmpty()
+
             if (temCache) { esconderBarraOffline(); exibirConteudo(); aplicarFiltros() }
             else exibirCarregando()
 
             sincronizarAgendaSeNecessario(force = false)
+
             val mainActivity = activity as? MainActivity ?: return@launch
             when (mainActivity.checkConnectionAndSession()) {
                 SessionManager.STATUS_ONLINE_OK -> { esconderBarraOffline(); atualizarProvasOnline() }
@@ -249,16 +260,21 @@ class CalendarioProvas : Fragment() {
             val provasFEI = try { CalendarioRepository.obterProvasFEI(true) }
             catch (_: SessionExpiredException) { CalendarioRepository.obterProvasFEICache() }
             catch (_: Exception) { CalendarioRepository.obterProvasFEICache() }
+
             val eventosMoodle = try { CalendarioRepository.obterEventosMoodle(true) }
             catch (_: SessionExpiredException) { CalendarioRepository.obterEventosMoodleCache() }
             catch (_: Exception) { CalendarioRepository.obterEventosMoodleCache() }
+
             if (!isAdded) return
+
             val mudou = provasFEI != todasProvasFEI || eventosMoodle != todosEventosMoodle
             todasProvasFEI = provasFEI
             todosEventosMoodle = eventosMoodle
             dadosCarregados = true
+
             if ((provasFEI + eventosMoodle).isEmpty()) exibirMensagemSemProvas()
             else { exibirConteudo(); aplicarFiltros() }
+
             sincronizarAgendaSeNecessario(force = mudou)
         } catch (e: Exception) {
             Log.e(TAG, "atualizarProvasOnline erro", e)
@@ -277,13 +293,24 @@ class CalendarioProvas : Fragment() {
 
     private fun aplicarFiltros() {
         if (!::adapter.isInitialized || !dadosCarregados || !isAdded) return
+
         val ignorados = IgnoredEvents.keys(requireContext())
+        val anoAtual = Calendar.getInstance().get(Calendar.YEAR)
+
         val lista = (todasProvasFEI + todosEventosMoodle)
             .sortedBy { parseDateTimeForSorting(it) }
             .filter { prova ->
                 val partes = prova.dataProva.split("/")
                 val mes = if (partes.size >= 2) partes[1].toIntOrNull() ?: 0 else 0
                 if (mes != mesSelecionado) return@filter false
+
+                // ★ VIRADA DE ANO (defesa extra): data com ano explícito de
+                // outro ano nunca aparece — mesmo que sobreviva em cache antigo.
+                if (partes.size >= 3) {
+                    val ano = partes[2].toIntOrNull() ?: anoAtual
+                    if (ano != anoAtual) return@filter false
+                }
+
                 val isIgnored = ignorados.contains(IgnoredEvents.key(prova))
                 if (filtroAtual == FILTRO_IGNORADOS) {
                     isIgnored
@@ -298,6 +325,7 @@ class CalendarioProvas : Fragment() {
                     !isIgnored && passaTipo
                 }
             }
+
         adapter.updateData(lista)
 
         // ★ Loading na tela: só o spinner. Nada de lista nem de mensagem de vazio.
@@ -387,11 +415,13 @@ class CalendarioProvas : Fragment() {
                 .inflate(R.layout.item_prova_calendario, parent, false)
             return ViewHolder(view)
         }
+
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             val item = items[position]
             holder.bind(item)
             holder.itemView.setOnClickListener { onItemClick(item) }
         }
+
         override fun getItemCount() = items.size
 
         inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {

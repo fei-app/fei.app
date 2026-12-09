@@ -16,6 +16,7 @@ import androidx.work.workDataOf
 import com.marinov.openfei.app.AppMode
 import com.marinov.openfei.cache.CacheHelper
 import com.marinov.openfei.cache.SyncBaseline
+import com.marinov.openfei.data.AgendaYearReset
 import com.marinov.openfei.data.BoletosRepository
 import com.marinov.openfei.data.CalendarioRepository
 import com.marinov.openfei.data.DataInitializer
@@ -112,6 +113,10 @@ class PeriodicSyncWorker(
         Log.d(TAG, "Iniciando sync tipo=$type")
 
         DataInitializer.init(applicationContext)
+
+        // ★ VIRADA DE ANO: antes de qualquer sync, garante que a agenda do
+        // ano velho (cache + ignorados + baselines + sistema) foi resetada.
+        runCatching { AgendaYearReset.checkAndReset(applicationContext) }
 
         // ★ Redundância do bug C: sempre garante que os alarmes existem.
         SyncScheduler.scheduleAll(applicationContext)
@@ -301,16 +306,21 @@ class PeriodicSyncWorker(
         try {
             val provas = CacheHelper.getCachedProvasFEI()
             val eventos = CacheHelper.getCachedEventosMoodle()
+
             if (provas.isEmpty() && eventos.isEmpty()) {
                 Log.i(TAG, "Agenda: cache vazio — nada a sincronizar e nada será apagado")
                 return
             }
+
             val baselinesOk =
                 SyncBaseline.isEstablished(applicationContext, SyncBaseline.PROVAS_FEI) &&
                         SyncBaseline.isEstablished(applicationContext, SyncBaseline.EVENTOS_MOODLE)
+
             val podeApagar = fonteAtualizadaOk && baselinesOk &&
                     provas.isNotEmpty() && eventos.isNotEmpty()
+
             Log.d(TAG, "Agenda: force=true | allowDeleteMissing=$podeApagar")
+
             CalendarSyncManager.syncCached(
                 context = applicationContext,
                 force = true,
