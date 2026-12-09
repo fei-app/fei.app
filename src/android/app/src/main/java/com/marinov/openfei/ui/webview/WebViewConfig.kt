@@ -13,12 +13,9 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.core.net.toUri
 import com.marinov.openfei.R
+import com.marinov.openfei.util.UserAgentConfig
 
 object WebViewConfig {
-
-    const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 16; sdk_gphone64_x86_64 Build/BE2A.250530.026.D1; wv) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.6943.137 Mobile Safari/537.36"
 
     @SuppressLint("SetJavaScriptEnabled")
     fun configure(webView: WebView) {
@@ -39,7 +36,9 @@ object WebViewConfig {
             useWideViewPort = true
             builtInZoomControls = true
             displayZoomControls = false
-            userAgentString = USER_AGENT
+
+            // ★ UA centralizado (UserAgentConfig)
+            userAgentString = UserAgentConfig.USER_AGENT
 
             // ★ BUG 68: file:// com JS habilitado + mixed content liberado era
             // risco desnecessário (o app só carrega domínios FEI/Moodle).
@@ -47,7 +46,6 @@ object WebViewConfig {
             allowContentAccess = true
             mixedContentMode =
                 WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }

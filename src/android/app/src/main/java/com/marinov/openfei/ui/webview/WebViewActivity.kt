@@ -3,15 +3,12 @@ package com.marinov.openfei.ui.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -23,8 +20,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.MaterialColors
 import com.marinov.openfei.R
@@ -41,8 +36,9 @@ class WebViewActivity : AppCompatActivity() {
     private var loadingOverlay: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        configureSystemBarsForLegacyDevices()
         super.onCreate(savedInstanceState)
+        // ★ Barras de sistema agora são resolvidas 100% via tema (values*/themes.xml)
+        // + fitsSystemWindows no activity_webview.xml.
         setContentView(R.layout.activity_webview)
 
         webView = findViewById(R.id.webview)
@@ -71,7 +67,6 @@ class WebViewActivity : AppCompatActivity() {
 
         webView.webViewClient = @SuppressLint("MissingOnRenderProcessGone")
         object : WebViewClient() {
-
             override fun shouldOverrideUrlLoading(
                 view: WebView?, request: WebResourceRequest?
             ): Boolean = navigationController.handleUrl(request?.url?.toString())
@@ -126,7 +121,6 @@ class WebViewActivity : AppCompatActivity() {
             finish()
             return
         }
-
         lifecycleScope.launch {
             showLoadingOverlay()
             when (WebViewSessionHelper.checkSession()) {
@@ -135,11 +129,9 @@ class WebViewActivity : AppCompatActivity() {
                     WebViewConfig.disableTransitions(webView)
                     webView.loadUrl(url)
                 }
-
                 is WebViewSessionHelper.SessionState.Offline -> {
                     showOfflineOverlay { checkSessionAndLoad() }
                 }
-
                 is WebViewSessionHelper.SessionState.LoginNeeded -> {
                     hideLoadingOverlay()
                     WebViewSessionHelper.openLoginAndFinish(this@WebViewActivity)
@@ -175,7 +167,6 @@ class WebViewActivity : AppCompatActivity() {
         hideLoadingOverlay()
         val root = findViewById<ViewGroup>(android.R.id.content)
         val padding = (24 * resources.displayMetrics.density).toInt()
-
         val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -187,7 +178,6 @@ class WebViewActivity : AppCompatActivity() {
             isFocusable = true
             setPadding(padding, padding, padding, padding)
         }
-
         val message = TextView(this).apply {
             setText(R.string.sem_conexao_internet)
             gravity = Gravity.CENTER
@@ -195,12 +185,10 @@ class WebViewActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = (16 * resources.displayMetrics.density).toInt() }
         }
-
         val retryButton = Button(this).apply {
             setText(R.string.try_again)
             setOnClickListener { onRetry() }
         }
-
         overlay.addView(message)
         overlay.addView(retryButton)
         root.addView(overlay)
@@ -245,63 +233,10 @@ class WebViewActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "extra_url"
-
         fun start(context: Context, url: String) {
             context.startActivity(
                 Intent(context, WebViewActivity::class.java).putExtra(EXTRA_URL, url)
             )
-        }
-    }
-
-    @SuppressLint("ObsoleteSdkInt")
-    private fun configureSystemBarsForLegacyDevices() {
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return
-
-        val isDarkMode = when (AppCompatDelegate.getDefaultNightMode()) {
-            AppCompatDelegate.MODE_NIGHT_YES -> true
-            AppCompatDelegate.MODE_NIGHT_NO -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-        }
-
-        window.apply {
-            @Suppress("DEPRECATION")
-            clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-                @Suppress("DEPRECATION") statusBarColor = Color.BLACK
-                @Suppress("DEPRECATION") navigationBarColor = Color.BLACK
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    @Suppress("DEPRECATION")
-                    decorView.systemUiVisibility =
-                        decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                navigationBarColor = ContextCompat.getColor(
-                    this@WebViewActivity,
-                    if (isDarkMode) R.color.nav_bar_dark else R.color.nav_bar_light
-                )
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            var flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            flags = if (isDarkMode) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else flags
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = flags
-        }
-
-        if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
     }
 }

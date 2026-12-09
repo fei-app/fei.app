@@ -8,7 +8,7 @@ use url::Url;
 use crate::error::CoreError;
 use crate::models::CookieRecord;
 
-const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 16; sdk_gphone64_x86_64 Build/BE2A.250530.026.D1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.6943.137 Mobile Safari/537.36";
+const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.125 Mobile Safari/537.36";
 
 // ★ CORREÇÃO (bugs 3/18): antes havia UM único Client com cookie_store(true)
 // compartilhado entre FEI e Moodle. Fazer login no Moodle (ou resetar o cliente)

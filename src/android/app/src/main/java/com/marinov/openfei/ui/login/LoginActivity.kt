@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.method.PasswordTransformationMethod
 import android.view.View
+import android.widget.ImageButton
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -24,15 +25,16 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.marinov.openfei.R
 import com.marinov.openfei.background.SyncScheduler
+import com.marinov.openfei.login.AuthState
 import com.marinov.openfei.login.CredentialsStore
 import com.marinov.openfei.login.LoginLogic
 import com.marinov.openfei.ui.main.MainActivity
+import com.marinov.openfei.ui.settings.SettingsActivity
 import com.marinov.openfei.util.PermissionHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.content.edit
-import com.marinov.openfei.login.AuthState
 
 class LoginActivity : AppCompatActivity() {
 
@@ -88,6 +90,15 @@ class LoginActivity : AppCompatActivity() {
         btnLogin = findViewById(R.id.btn_login)
         progressIndicator = findViewById(R.id.progress_indicator)
 
+        // ★ Ícone de configurações no canto superior direito.
+        // Abre a SettingsActivity em MODO BLOQUEADO (só atualização do app).
+        findViewById<ImageButton>(R.id.btn_open_settings).setOnClickListener {
+            startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_FROM_LOGIN, true)
+            )
+        }
+
         // ★ BUG 6: nunca mais crasha se o storage criptografado estiver corrompido.
         loadSavedCredentials()
         setupPasswordToggle()
@@ -99,7 +110,6 @@ class LoginActivity : AppCompatActivity() {
             fromExpiry -> Toast.makeText(
                 this, getString(R.string.login_conta_reconectar), Toast.LENGTH_LONG
             ).show()
-
             CredentialsStore.hasCredentials(this) && !isAutoLoginInCooldown() ->
                 initiateLoginFlow(autoLogin = true)
         }
@@ -124,7 +134,6 @@ class LoginActivity : AppCompatActivity() {
 
         val user = etUser.text.toString().trim()
         val pass = etPass.text.toString().trim()
-
         tilUser.error = null
         tilPass.error = null
 
@@ -268,18 +277,15 @@ class LoginActivity : AppCompatActivity() {
                 }
             }
         }
-
         val biometricPrompt = BiometricPrompt(this, executor, callback)
         val builder = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.login_biometria_titulo))
             .setSubtitle(getString(R.string.login_biometria_subtitulo))
             .setAllowedAuthenticators(allowedAuthenticators)
-
         // Sem DEVICE_CREDENTIAL (API < 30) o botão negativo é obrigatório
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             builder.setNegativeButtonText(getString(R.string.cancelar))
         }
-
         biometricPrompt.authenticate(builder.build())
     }
 

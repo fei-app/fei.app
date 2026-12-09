@@ -1,17 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+      ★ BARRAS DE SISTEMA VIA TEMA (API 24+, Nougat) — sem código nas Activities.
+      - statusBar: cor do fundo da tela (fundocartao); ícones escuros no tema claro.
+      - navigationBar: em API 24-26 os ícones são SEMPRE claros, então a barra fica
+        preta para garantir contraste. A partir da API 27 (values-v27) a barra
+        assume o fundocartao com ícones escuros.
+      - Android 15+ (targetSdk 35, edge-to-edge compulsório): as cores são ignoradas
+        pelo sistema; windowLightStatusBar/NavigationBar continuam valendo e os
+        insets já são tratados em código (WindowInsetsCompat).
+    -->
     <style name="Theme.FEI" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorOnSurface">@color/colorOnSurface</item>
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorOnPrimary">@color/colorOnPrimary</item>
         <item name="colorPrimaryContainer">@color/colorPrimaryContainer</item>
         <item name="colorSurface">@color/colorSurface</item>
-        <item name="android:statusBarColor">@color/fundocartao</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="colorSurfaceVariant">@color/md_theme_light_surfaceVariant</item>
-        <item name="android:forceDarkAllowed">true</item>
+        <!-- ★ API 29+: em 24–28 o framework ignora este atributo com segurança.
+             tools:targetApi apenas informa isso ao lint (sem warning). -->
+        <item name="android:forceDarkAllowed" tools:targetApi="q">true</item>
+
+        <item name="android:statusBarColor">@color/fundocartao</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
         <item name="android:windowLightStatusBar">true</item>
+
         <item name="toolbarStyle">@style/Widget.FEI.TopAppBar</item>
         <item name="bottomNavigationStyle">@style/Widget.FEI.BottomNavigationView</item>
     </style>
@@ -20,7 +34,9 @@
         <item name="android:background">@color/fundocartao</item>
         <item name="titleTextColor">?attr/colorOnSurface</item>
         <item name="navigationIconTint">?attr/colorOnSurface</item>
-        <item name="android:iconTint">?attr/colorOnSurface</item>
+        <!-- ★ android:iconTint REMOVIDO: o Toolbar não lê esse atributo no style
+             (era peso morto e exigia API 26). Ícones do menu já são tintados via
+             app:iconTint no top_app_bar_menu.xml, em todas as APIs. -->
         <item name="android:elevation">0dp</item>
     </style>
 
@@ -32,11 +48,13 @@
         <item name="itemTextColor">@color/selector_bottom_nav_item_color</item>
         <item name="android:background">@color/fundocartao</item>
     </style>
+
     <style name="AppCardView" parent="Widget.MaterialComponents.CardView">
         <item name="cardBackgroundColor">@color/fundocartao</item>
         <item name="strokeColor">?attr/colorOutline</item>
         <item name="strokeWidth">1dp</item>
     </style>
+
     <style name="Widget.FEI.NavigationRailView" parent="Widget.Material3.NavigationRailView">
         <item name="itemIconTint">@color/selector_bottom_nav_item_color</item>
         <item name="itemTextColor">@color/selector_bottom_nav_item_color</item>
@@ -44,6 +62,7 @@
         <item name="android:layout_marginBottom">8dp</item>
         <item name="android:background">@color/fundocartao</item>
     </style>
+
     <style name="CircleImageView" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>

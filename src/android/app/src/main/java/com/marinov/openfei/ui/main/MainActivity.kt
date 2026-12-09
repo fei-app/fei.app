@@ -1,11 +1,9 @@
 package com.marinov.openfei.ui.main
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -15,10 +13,8 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -80,8 +76,10 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_UPDATE_SKIP_COUNT = "update_skip_count"
         private const val KEY_LAST_SKIPPED_VERSION = "last_skipped_version"
         private const val MAX_UPDATE_SKIPS = 3
+
         private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var loginAttempted = false
+
         private val REFRESHABLE_FRAGMENTS = setOf(
             R.id.navigation_notas, R.id.action_profile, R.id.option_boletos
         )
@@ -119,7 +117,9 @@ class MainActivity : AppCompatActivity() {
         DataInitializer.init(applicationContext)
         WebViewHelper.ensureWebView(applicationContext)
         SyncScheduler.scheduleAll(this)
-        configureSystemBarsForLegacyDevices()
+
+        // ★ Barras de sistema agora são resolvidas 100% via tema (values*/themes.xml).
+
         setContentView(R.layout.activity_main)
 
         if (savedInstanceState != null) {
@@ -212,9 +212,10 @@ class MainActivity : AppCompatActivity() {
         val real = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
             ?: currentFragment ?: return
         currentFragment = real
+
         when (// Detalhe em tela cheia → volta ao calendário e re-infla no novo modo.
             real) {
-            is MateriadeProva if tabletAgora -> {
+            is MateriadeProva -> if (tabletAgora) {
                 if (supportFragmentManager.backStackEntryCount > 0) {
                     supportFragmentManager.popBackStackImmediate()
                 }
@@ -228,7 +229,6 @@ class MainActivity : AppCompatActivity() {
                 updateMenuSelection(currentFragmentId)
                 updateRefreshLayoutState()
             }
-
             is WebViewFragment -> Unit
             is BoletosFragment, is MoreFragment -> Unit
             // Calendário visível: SEMPRE re-infla (portrait↔tablet/land).
@@ -242,7 +242,6 @@ class MainActivity : AppCompatActivity() {
                 updateMenuSelection(currentFragmentId)
                 updateRefreshLayoutState()
             }
-
             else -> recriarViewDoFragmento(real)
         }
     }
@@ -426,11 +425,13 @@ class MainActivity : AppCompatActivity() {
     private fun configureNavigationForDevice() {
         val isTablet = resources.getBoolean(R.bool.isTablet)
         lastTabletMode = isTablet
+
         if (isModoResponsavel) {
             navRailContainer.visibility = View.GONE
             bottomNavContainer.visibility = View.GONE
             return
         }
+
         if (isTablet) {
             bottomNavContainer.visibility = View.GONE
             navRailContainer.visibility = View.VISIBLE
@@ -443,6 +444,7 @@ class MainActivity : AppCompatActivity() {
             bottomNav.setOnItemSelectedListener { item ->
                 if (!isUpdatingSelection) openFragment(item.itemId); true
             }
+
             if (!isKeypadListenerAdded) {
                 val rootView: View = findViewById(R.id.main)
                 rootView.viewTreeObserver.addOnGlobalLayoutListener {
@@ -516,8 +518,10 @@ class MainActivity : AppCompatActivity() {
             .setMessage(getString(R.string.update_available_message))
             .setCancelable(false)
             .setPositiveButton(getString(R.string.sim)) { _, _ -> showUpdateReleasePrompt(apkUrl, version, releaseNotes, forced) }
+
         if (forced) builder.setNegativeButton(getString(R.string.nao), null)
         else builder.setNegativeButton(getString(R.string.nao)) { _, _ -> registerUpdateSkip(version) }
+
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {
@@ -536,6 +540,7 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .setPositiveButton(getString(R.string.sim)) { _, _ -> updateDownloader.startDownload(apkUrl, forced) }
             .setNegativeButton(getString(R.string.nao), null)
+
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {
@@ -564,52 +569,6 @@ class MainActivity : AppCompatActivity() {
     private fun resetUpdateSkipCount() {
         getSharedPreferences(UPDATE_PROMPT_PREFS, MODE_PRIVATE).edit {
             putInt(KEY_UPDATE_SKIP_COUNT, 0); putString(KEY_LAST_SKIPPED_VERSION, "")
-        }
-    }
-
-    @SuppressLint("ObsoleteSdkInt")
-    private fun configureSystemBarsForLegacyDevices() {
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return
-        val isDarkMode = when (AppCompatDelegate.getDefaultNightMode()) {
-            AppCompatDelegate.MODE_NIGHT_YES -> true
-            AppCompatDelegate.MODE_NIGHT_NO -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-        }
-        window.apply {
-            @Suppress("DEPRECATION") clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-                @Suppress("DEPRECATION")
-                statusBarColor = Color.BLACK
-                @Suppress("DEPRECATION")
-                navigationBarColor = Color.BLACK
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    @Suppress("DEPRECATION")
-                    decorView.systemUiVisibility =
-                        decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                navigationBarColor = ContextCompat.getColor(
-                    this@MainActivity, if (isDarkMode) R.color.nav_bar_dark else R.color.nav_bar_light
-                )
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            var flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            flags = if (isDarkMode) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = flags
-        }
-        if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
     }
 

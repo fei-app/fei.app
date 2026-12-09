@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import com.marinov.openfei.BuildConfig
+import com.marinov.openfei.util.UserAgentConfig
 import org.json.JSONArray
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -31,28 +32,30 @@ object UpdateChecker {
                 conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0"
-                    )
+                    // ★ UA centralizado (UserAgentConfig)
+                    setRequestProperty("User-Agent", UserAgentConfig.USER_AGENT)
                     connectTimeout = 10000
                     // ★ BUG 59: readTimeout evita que uma conexão "aceita mas sem resposta"
                     // pendure a thread para sempre.
                     readTimeout = 10000
                 }
+
                 when (conn.responseCode) {
                     HttpURLConnection.HTTP_OK -> {
                         val json = readResponseStream(conn)
                         val jsonArray = JSONArray(json)
+
                         if (jsonArray.length() == 0) {
                             listener.onError("Nenhuma release encontrada no repositório.")
                             return@runCatching
                         }
+
                         val latestRelease = jsonArray.getJSONObject(0)
                         val latestVersion = latestRelease.getString("tag_name")
                         val releaseNotes =
                             latestRelease.optString("description", "Sem notas de lançamento.")
                         val currentVersion = BuildConfig.VERSION_NAME
+
                         val prefs =
                             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         val lastNotifiedVersion = prefs.getString(KEY_LAST_VERSION, "") ?: ""
@@ -60,6 +63,7 @@ object UpdateChecker {
                         if (isVersionGreater(latestVersion, currentVersion)) {
                             if (isManualCheck || latestVersion != lastNotifiedVersion) {
                                 var apkUrl: String? = null
+
                                 if (latestRelease.has("assets")) {
                                     val assets = latestRelease.getJSONObject("assets")
                                     if (assets.has("links")) {
@@ -75,15 +79,18 @@ object UpdateChecker {
                                         }
                                     }
                                 }
+
                                 if (apkUrl.isNullOrEmpty()) {
                                     listener.onError(
                                         "Arquivo APK não foi encontrado nos assets da release da versão $latestVersion."
                                     )
                                     return@runCatching
                                 }
+
                                 if (!isManualCheck) {
                                     prefs.edit { putString(KEY_LAST_VERSION, latestVersion) }
                                 }
+
                                 listener.onUpdateAvailable(apkUrl, latestVersion, releaseNotes)
                             } else {
                                 listener.onUpToDate()
@@ -92,7 +99,6 @@ object UpdateChecker {
                             listener.onUpToDate()
                         }
                     }
-
                     else -> listener.onError("HTTP error: ${conn.responseCode}")
                 }
             }.onFailure { e ->
@@ -119,8 +125,10 @@ object UpdateChecker {
     fun isVersionGreater(newVersion: String, currentVersion: String): Boolean {
         val normalizedNew = normalizeVersion(newVersion)
         val normalizedCurrent = normalizeVersion(currentVersion)
+
         val newParts = normalizedNew.split(".").map { it.toIntOrNull() ?: 0 }
         val currentParts = normalizedCurrent.split(".").map { it.toIntOrNull() ?: 0 }
+
         for (i in 0 until maxOf(newParts.size, currentParts.size)) {
             val newPart = newParts.getOrElse(i) { 0 }
             val currentPart = currentParts.getOrElse(i) { 0 }

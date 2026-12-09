@@ -1,11 +1,7 @@
 package com.marinov.openfei.ui.settings
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -17,13 +13,12 @@ import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.marinov.openfei.R
@@ -48,9 +43,13 @@ import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
+    companion object {
+        /** ★ Quando true (vindo da LoginActivity): modo bloqueado — só atualização. */
+        const val EXTRA_FROM_LOGIN = "extra_from_login"
+    }
+
     private val tag = "SettingsActivity"
     private val coroutineScope = CoroutineScope(Dispatchers.Main + Job())
-
     private lateinit var updateDownloader: AppUpdateDownloader
     private lateinit var switchModoResponsavel: MaterialSwitch
     private lateinit var switchExibirAgenda: MaterialSwitch
@@ -61,9 +60,11 @@ class SettingsActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             val granted = result[Manifest.permission.READ_CALENDAR] == true &&
                     result[Manifest.permission.WRITE_CALENDAR] == true
+
             switchExibirAgenda.setOnCheckedChangeListener(null)
             switchExibirAgenda.isChecked = granted
             switchExibirAgenda.setOnCheckedChangeListener(exibirAgendaListener)
+
             CalendarSyncManager.setEnabled(this, granted)
             if (granted) {
                 CalendarSyncManager.requestSync(this@SettingsActivity, fetchOnline = true, force = true)
@@ -113,27 +114,79 @@ class SettingsActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        configureSystemBarsForLegacyDevices()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+
         DataInitializer.init(applicationContext)
         updateDownloader = AppUpdateDownloader(this, coroutineScope)
+
         setupToolbar()
         setupUI()
         setupSyncOptions()
         setupModoResponsavelFinanceiro()
         setupExibirEventosNaAgenda()
+
+        // ★ Chamada pela LoginActivity: tudo travado, exceto atualizar o app.
+        if (intent.getBooleanExtra(EXTRA_FROM_LOGIN, false)) aplicarModoBloqueado()
+
         if (intent.getBooleanExtra("open_update_directly", false)) checkUpdate()
+    }
+
+    /**
+     * ★ Modo bloqueado (pré-login, vindo da LoginActivity):
+     * esmaece o CARD INTEIRO de cada opção bloqueada — ícone, texto,
+     * borda do retângulo e o controle (switch/spinner/botão) —,
+     * permitindo somente "Verificar atualizações do app" (btn_check_update).
+     *
+     * O card do "Modo responsável financeiro" não tem ID no layout, então
+     * subimos a hierarquia a partir do controle até o MaterialCardView pai.
+     * O alpha é aplicado SÓ no card (nunca no filho também), para não
+     * esmaecer duas vezes o switch.
+     */
+    private fun aplicarModoBloqueado() {
+        val controles = listOfNotNull(
+            findViewById(R.id.btn_clear_data),
+            findViewById(R.id.btn_clear_password),
+            findViewById(R.id.btn_gitlab),
+            findViewById(R.id.spinner_frequencia_moodle),
+            findViewById(R.id.switch_somente_redes_ilimitadas),
+            findViewById(R.id.switch_modo_responsavel),
+            findViewById(R.id.switch_exibir_agenda)
+        )
+        controles.forEach { controle ->
+            controle.isEnabled = false
+            controle.isClickable = false
+            val card = cardAncestral(controle)
+            if (card != null) {
+                card.isEnabled = false
+                card.isClickable = false
+                card.alpha = 0.4f
+            } else {
+                controle.alpha = 0.4f
+            }
+        }
+    }
+
+    /** Sobe a hierarquia até o MaterialCardView que contém o controle (ou null). */
+    private fun cardAncestral(view: View): MaterialCardView? {
+        var p = view.parent
+        while (p is View) {
+            if (p is MaterialCardView) return p
+            p = p.parent
+        }
+        return null
     }
 
     private fun setupToolbar() {
         setSupportActionBar(findViewById(R.id.toolbar))
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
+
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.toolbar)) { v, insets ->
             val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
             v.updatePadding(top = top)
             insets
         }
+
         // ★ BUG 20: edge-to-edge (target 35+) — conteúdo não fica sob a barra de gestos.
         val scroll = findViewById<View>(R.id.settings_scroll)
         if (scroll != null) {
@@ -150,7 +203,9 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_gitlab).setOnClickListener {
             openUrl("https://gitlab.com/fei.app/")
         }
+
         findViewById<Button>(R.id.btn_check_update).setOnClickListener { checkUpdate() }
+
         findViewById<Button>(R.id.btn_clear_data).setOnClickListener {
             coroutineScope.launch {
                 SessionManager.invalidateLocalSession(clearData = true)
@@ -165,6 +220,7 @@ class SettingsActivity : AppCompatActivity() {
                 ).show()
             }
         }
+
         findViewById<Button>(R.id.btn_clear_password).setOnClickListener {
             coroutineScope.launch { clearAutoFill() }
         }
@@ -178,21 +234,26 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupFrequenciaAtualizacaoMoodle() {
         spinnerFrequenciaMoodle = findViewById(R.id.spinner_frequencia_moodle)
         val cardFrequenciaMoodle = findViewById<View>(R.id.card_frequencia_moodle)
+
         if (AppMode.isResponsavelFinanceiro) {
             spinnerFrequenciaMoodle.isEnabled = false
             cardFrequenciaMoodle.alpha = 0.5f
             return
         }
+
         val valoresHoras = SyncPrefs.ALLOWED_MOODLE_FREQUENCIES
         val rotulos = valoresHoras.map { h ->
             if (h == 1) getString(R.string.frequencia_1_hora)
             else getString(R.string.frequencia_x_horas, h)
         }
+
         spinnerFrequenciaMoodle.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_item, rotulos
         ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
         val index = valoresHoras.indexOf(SyncPrefs.moodleFrequencyHours).coerceAtLeast(0)
         spinnerFrequenciaMoodle.setSelection(index)
+
         spinnerFrequenciaMoodle.onItemSelectedListener =
             object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(
@@ -205,6 +266,7 @@ class SettingsActivity : AppCompatActivity() {
                         SyncScheduler.rescheduleMoodle(this@SettingsActivity)
                     }
                 }
+
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
     }
@@ -227,6 +289,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupExibirEventosNaAgenda() {
         switchExibirAgenda = findViewById(R.id.switch_exibir_agenda)
         val cardExibirAgenda = findViewById<View>(R.id.card_exibir_agenda)
+
         // ★ BUG 57: no modo responsável o recurso é desligado DE VERDADE (prefs + agenda).
         if (AppMode.isResponsavelFinanceiro) {
             switchExibirAgenda.setOnCheckedChangeListener(null)
@@ -239,11 +302,14 @@ class SettingsActivity : AppCompatActivity() {
             }
             return
         }
+
         switchExibirAgenda.isEnabled = true
         cardExibirAgenda.alpha = 1.0f
+
         val enabledInPrefs = CalendarSyncManager.isEnabled(this)
         val hasPermission = CalendarSyncManager.hasCalendarPermission(this)
         if (enabledInPrefs && !hasPermission) CalendarSyncManager.setEnabled(this, false)
+
         switchExibirAgenda.isChecked = enabledInPrefs && hasPermission
         switchExibirAgenda.setOnCheckedChangeListener(exibirAgendaListener)
     }
@@ -265,6 +331,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun ativarModoResponsavel() {
         AppMode.isResponsavelFinanceiro = true
+
         // ★ BUG 57: agenda do sistema é desligada junto com o modo responsável
         if (CalendarSyncManager.isEnabled(this)) {
             CalendarSyncManager.setEnabled(this, false)
@@ -365,9 +432,11 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onUpdateAvailable(url: String, version: String, releaseNotes: String) {
                     runOnUiThread { promptForUpdate(url, version, releaseNotes) }
                 }
+
                 override fun onUpToDate() {
                     runOnUiThread { showMessage() }
                 }
+
                 override fun onError(message: String) {
                     runOnUiThread { showError(message) }
                 }
@@ -405,50 +474,5 @@ class SettingsActivity : AppCompatActivity() {
         super.onDestroy()
         coroutineScope.cancel()
         if (::updateDownloader.isInitialized) updateDownloader.destroy()
-    }
-
-    @SuppressLint("ObsoleteSdkInt")
-    private fun configureSystemBarsForLegacyDevices() {
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return
-        val isDarkMode = when (AppCompatDelegate.getDefaultNightMode()) {
-            AppCompatDelegate.MODE_NIGHT_YES -> true
-            AppCompatDelegate.MODE_NIGHT_NO -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-        }
-        window.apply {
-            @Suppress("DEPRECATION")
-            clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-            addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-                @Suppress("DEPRECATION") statusBarColor = Color.BLACK
-                @Suppress("DEPRECATION") navigationBarColor = Color.BLACK
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    @Suppress("DEPRECATION")
-                    decorView.systemUiVisibility =
-                        decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                navigationBarColor =
-                    ContextCompat.getColor(this@SettingsActivity, R.color.fundocartao)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            var flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            flags = if (isDarkMode) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            else if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N_MR1)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else flags
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = flags
-        }
-        if (!isDarkMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        }
     }
 }

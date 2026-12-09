@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      ★ API 27+: existe windowLightNavigationBar — a barra inferior assume o
+      fundocartao com ícones escuros no tema claro (mesma cor da tela).
+    -->
+    <style name="Theme.FEI" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorOnSurface">@color/colorOnSurface</item>
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorOnPrimary">@color/colorOnPrimary</item>
+        <item name="colorPrimaryContainer">@color/colorPrimaryContainer</item>
+        <item name="colorSurface">@color/colorSurface</item>
+        <item name="colorSurfaceVariant">@color/md_theme_light_surfaceVariant</item>
+        <!-- ★ API 29+: ignorado com segurança em 27–28. -->
+        <item name="android:forceDarkAllowed" tools:targetApi="q">true</item>
+
+        <item name="android:statusBarColor">@color/fundocartao</item>
+        <item name="android:navigationBarColor">@color/fundocartao</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+
+        <item name="toolbarStyle">@style/Widget.FEI.TopAppBar</item>
+        <item name="bottomNavigationStyle">@style/Widget.FEI.BottomNavigationView</item>
+    </style>
+</resources>
