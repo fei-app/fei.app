@@ -224,17 +224,14 @@ pub extern "C" fn openfei_mark_chat_read(
     }
 }
 
-/// `delete_for_all` chega como "1"/"0" — mantém a ABI toda em strings.
 #[no_mangle]
 pub extern "C" fn openfei_delete_chat_message(
-    user: *const c_char, pass: *const c_char,
-    message_id: *const c_char, delete_for_all: *const c_char,
+    user: *const c_char, pass: *const c_char, message_id: *const c_char,
 ) -> *mut c_char {
     let user = unsafe { ptr_to_string(user) };
     let pass = unsafe { ptr_to_string(pass) };
     let message_id = unsafe { ptr_to_string(message_id) }.parse::<i64>().unwrap_or(0);
-    let delete_for_all = unsafe { ptr_to_string(delete_for_all) } == "1";
-    match moodle::delete_chat_message(&user, &pass, message_id, delete_for_all) {
+    match moodle::delete_chat_message(&user, &pass, message_id) {
         Ok(()) => into_raw_json(ok_json(true)), Err(e) => into_raw_json(error_json(e)),
     }
 }

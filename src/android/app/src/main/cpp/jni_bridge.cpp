@@ -40,18 +40,6 @@ static jstring call_rust_three_args(JNIEnv* env, jstring a, jstring b, jstring c
     return result;
 }
 
-static jstring call_rust_four_args(JNIEnv* env, jstring a, jstring b, jstring c, jstring d,
-                                   char* (*fn)(const char*, const char*, const char*, const char*)) {
-    std::string arg1 = jstring_to_string(env, a);
-    std::string arg2 = jstring_to_string(env, b);
-    std::string arg3 = jstring_to_string(env, c);
-    std::string arg4 = jstring_to_string(env, d);
-    char* raw = fn(arg1.c_str(), arg2.c_str(), arg3.c_str(), arg4.c_str());
-    jstring result = char_to_jstring(env, raw);
-    openfei_free_string(raw);
-    return result;
-}
-
 static jstring call_rust_five_args(JNIEnv* env, jstring a, jstring b, jstring c, jstring d, jstring e,
                                    char* (*fn)(const char*, const char*, const char*, const char*, const char*)) {
     std::string arg1 = jstring_to_string(env, a);
@@ -176,8 +164,8 @@ Java_com_marinov_openfei_core_OpenFeiCore_nativeMarkChatRead(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_marinov_openfei_core_OpenFeiCore_nativeDeleteChatMessage(
-        JNIEnv* env, jobject, jstring user, jstring pass, jstring messageId, jstring deleteForAll) {
-    return call_rust_four_args(env, user, pass, messageId, deleteForAll, openfei_delete_chat_message);
+        JNIEnv* env, jobject, jstring user, jstring pass, jstring messageId) {
+    return call_rust_three_args(env, user, pass, messageId, openfei_delete_chat_message);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

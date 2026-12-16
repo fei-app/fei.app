@@ -193,8 +193,7 @@
     <string name="chat_delete">Apagar</string>
     <string name="chat_discard">Descartar</string>
     <string name="chat_delete_message_title">Apagar mensagem</string>
-    <string name="chat_delete_for_me">Apagar para mim</string>
-    <string name="chat_delete_for_all">Apagar para todos</string>
+    <string name="chat_delete_message_msg">A mensagem será removida apenas para você. Deseja continuar?</string>
     <string name="chat_delete_conversation">Apagar conversa</string>
     <string name="chat_delete_conversation_title">Apagar conversa</string>
     <string name="chat_delete_conversation_msg">Apagar a conversa com %1$s? As mensagens serão removidas apenas para você.</string>

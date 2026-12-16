@@ -265,7 +265,7 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         if (!st.loading) (activity as? MainActivity)?.setRefreshing(false)
     }
 
-    /** Segurar a mensagem: apagar para mim / para todos (ou descartar rascunho). */
+    /** Segurar a mensagem: apagar para mim (ou descartar rascunho pendente). */
     private fun onMessageLongPress(row: ChatRow.Message) {
         val local = row.retryLocalId
         if (local != null) {
@@ -273,7 +273,7 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
             return
         }
         if (convId <= 0L || row.messageId <= 0L) return
-        nav?.confirmDeleteMessage(convId, row.messageId, row.own)
+        nav?.confirmDeleteMessage(convId, row.messageId)
     }
 
     private fun sendCurrent() {

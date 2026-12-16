@@ -40,9 +40,7 @@ object OpenFeiCore {
         user: String, pass: String, conversationId: String, recipientId: String, message: String
     ): String
     private external fun nativeMarkChatRead(user: String, pass: String, conversationId: String): String
-    private external fun nativeDeleteChatMessage(
-        user: String, pass: String, messageId: String, deleteForAll: String
-    ): String
+    private external fun nativeDeleteChatMessage(user: String, pass: String, messageId: String): String
     private external fun nativeDeleteChatConversation(user: String, pass: String, conversationId: String): String
     private external fun nativeDownloadAnexoMoodle(
         user: String, pass: String, url: String, nome: String, outDir: String
@@ -153,10 +151,8 @@ object OpenFeiCore {
     fun markChatRead(user: String, pass: String, conversationId: Long): CoreResult<Boolean> =
         guarded { parseObject(nativeMarkChatRead(user, pass, conversationId.toString())) }
 
-    fun deleteChatMessage(
-        user: String, pass: String, messageId: Long, deleteForAll: Boolean
-    ): CoreResult<Boolean> = guarded {
-        parseObject(nativeDeleteChatMessage(user, pass, messageId.toString(), if (deleteForAll) "1" else "0"))
+    fun deleteChatMessage(user: String, pass: String, messageId: Long): CoreResult<Boolean> = guarded {
+        parseObject(nativeDeleteChatMessage(user, pass, messageId.toString()))
     }
 
     fun deleteChatConversation(user: String, pass: String, conversationId: Long): CoreResult<Boolean> =

@@ -8,6 +8,7 @@ import com.marinov.openfei.background.Notifications
 import com.marinov.openfei.cache.ChatCache
 import com.marinov.openfei.core.CoreChatConversation
 import com.marinov.openfei.core.CoreChatData
+import com.marinov.openfei.core.CoreChatMember
 import com.marinov.openfei.core.CoreChatMessagesData
 import com.marinov.openfei.core.CoreChatOpenData
 import com.marinov.openfei.core.CoreChatSendResult
@@ -57,10 +58,10 @@ object ChatRepository {
             val (u, p) = credentials(context); OpenFeiCore.markChatRead(u, p, conversationId)
         }
 
-    /** `forAll` = apagar para todos (só mensagens próprias; o servidor pode recusar). */
-    suspend fun deleteMessage(context: Context, messageId: Long, forAll: Boolean): CoreResult<Boolean> =
+    /** Apaga a mensagem somente para o usuário atual. */
+    suspend fun deleteMessage(context: Context, messageId: Long): CoreResult<Boolean> =
         withContext(Dispatchers.IO) {
-            val (u, p) = credentials(context); OpenFeiCore.deleteChatMessage(u, p, messageId, forAll)
+            val (u, p) = credentials(context); OpenFeiCore.deleteChatMessage(u, p, messageId)
         }
 
     /** Apaga a conversa apenas para o usuário atual. */
@@ -131,6 +132,21 @@ object ChatRepository {
     fun peerOf(conversation: CoreChatConversation, currentUserId: Long): Long =
         conversation.members.firstOrNull { it.id != currentUserId && it.id > 0L }?.id ?: 0L
 
+    /** Uma conversa consigo mesmo tem o usuário atual como único participante. */
+    fun isSelfConversation(members: List<CoreChatMember>, currentUserId: Long): Boolean =
+        currentUserId > 0L &&
+            members.any { it.id == currentUserId } &&
+            members.none { it.id > 0L && it.id != currentUserId }
+
+    /** Retorna o outro participante ou, em uma conversa consigo mesmo, o próprio usuário. */
+    fun conversationParticipantName(members: List<CoreChatMember>, currentUserId: Long): String? {
+        val participant = members.firstOrNull { it.id > 0L && it.id != currentUserId }
+            ?: if (isSelfConversation(members, currentUserId)) {
+                members.firstOrNull { it.id == currentUserId }
+            } else null
+        return participant?.fullName?.takeIf { it.isNotBlank() }
+    }
+
     /** HTML do Moodle → texto preservando quebras de linha, parágrafos e listas. */
     fun toPlainText(raw: String): String {
         if (raw.isBlank()) return ""
@@ -152,9 +168,12 @@ object ChatRepository {
     fun conversationTitle(
         conversation: CoreChatConversation, currentUserId: Long, context: Context
     ): String {
+        if (isSelfConversation(conversation.members, currentUserId)) {
+            return conversationParticipantName(conversation.members, currentUserId)
+                ?: context.getString(com.marinov.openfei.R.string.chat_conversation_fallback)
+        }
         if (conversation.name.isNotBlank()) return conversation.name
-        return conversation.members.firstOrNull { it.id != currentUserId }
-            ?.fullName?.takeIf { it.isNotBlank() }
+        return conversationParticipantName(conversation.members, currentUserId)
             ?: context.getString(com.marinov.openfei.R.string.chat_conversation_fallback)
     }
 

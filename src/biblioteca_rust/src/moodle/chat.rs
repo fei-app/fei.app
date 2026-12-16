@@ -236,17 +236,21 @@ pub fn mark_chat_read(user: &str, pass: &str, conversation_id: i64) -> Result<()
     Ok(())
 }
 
-/// Apaga uma mensagem. `delete_for_all` só é aceito pelo servidor para
-/// mensagens do próprio usuário e dentro das regras da instalação.
-pub fn delete_chat_message(user: &str, pass: &str, message_id: i64, delete_for_all: bool) -> Result<(), CoreError> {
+/// Apaga uma mensagem somente para o usuário atual.
+/// `core_message_delete_message` recebe `messageid` e `userid` (o parâmetro
+/// opcional `read` tem valor padrão no Moodle). `deleteforall` não faz parte
+/// dessa função e causava `invalidparameter`.
+pub fn delete_chat_message(user: &str, pass: &str, message_id: i64) -> Result<(), CoreError> {
     if message_id <= 0 { return Err(CoreError::InvalidInput); }
     let token = token_for(user, pass)?;
     let user_id = site_user_id(&token)?;
-    call_soft(&token, "core_message_delete_message", vec![
+    let result = call_soft(&token, "core_message_delete_message", vec![
         ("messageid".into(), message_id.to_string()),
-              ("userid".into(), user_id.to_string()),
-              ("deleteforall".into(), if delete_for_all { "1" } else { "0" }.into()),
+        ("userid".into(), user_id.to_string()),
     ])?;
+    if result.get("status").and_then(Value::as_bool) == Some(false) {
+        return Err(CoreError::Network("O Moodle não confirmou a exclusão da mensagem".into()));
+    }
     Ok(())
 }
 

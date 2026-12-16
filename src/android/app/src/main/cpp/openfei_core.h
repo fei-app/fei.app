@@ -33,9 +33,7 @@ char* openfei_open_chat_with_user(const char* user, const char* pass, const char
 char* openfei_send_chat_message(const char* user, const char* pass, const char* conversation_id,
                                 const char* recipient_id, const char* message);
 char* openfei_mark_chat_read(const char* user, const char* pass, const char* conversation_id);
-/* delete_for_all: "1" = apagar para todos, "0" = só para mim. */
-char* openfei_delete_chat_message(const char* user, const char* pass,
-                                  const char* message_id, const char* delete_for_all);
+char* openfei_delete_chat_message(const char* user, const char* pass, const char* message_id);
 char* openfei_delete_chat_conversation(const char* user, const char* pass, const char* conversation_id);
 char* openfei_download_anexo_moodle(const char* user, const char* pass, const char* url,
                                     const char* nome, const char* out_dir);

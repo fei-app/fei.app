@@ -44,7 +44,7 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
         fun closeDetail()
         fun onThreadConversationResolved(convId: Long, title: String)
         fun confirmDeleteConversation(conversationId: Long, title: String)
-        fun confirmDeleteMessage(conversationId: Long, messageId: Long, own: Boolean)
+        fun confirmDeleteMessage(conversationId: Long, messageId: Long)
         fun confirmDiscardPending(onConfirm: () -> Unit)
     }
 
@@ -89,14 +89,13 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
                 .setNegativeButton(R.string.cancelar, null)
                 .show()
         }
-        override fun confirmDeleteMessage(conversationId: Long, messageId: Long, own: Boolean) {
+        override fun confirmDeleteMessage(conversationId: Long, messageId: Long) {
             if (!isAdded || conversationId <= 0L || messageId <= 0L) return
-            val opcoes = mutableListOf(getString(R.string.chat_delete_for_me))
-            if (own) opcoes.add(getString(R.string.chat_delete_for_all))
             MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.chat_delete_message_title)
-                .setItems(opcoes.toTypedArray()) { _, i ->
-                    vm.deleteMessage(conversationId, messageId, own && i == 1)
+                .setMessage(R.string.chat_delete_message_msg)
+                .setPositiveButton(R.string.chat_delete_message_title) { _, _ ->
+                    vm.deleteMessage(conversationId, messageId)
                 }
                 .setNegativeButton(R.string.cancelar, null)
                 .show()

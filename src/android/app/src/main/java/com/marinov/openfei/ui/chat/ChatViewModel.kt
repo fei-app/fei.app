@@ -100,6 +100,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     userId = cached.userId, conversations = cached.conversations, ready = true
                 )
                 publishUnread()
+                updateSelfConversationPresentation(cached.userId)
             }
             _list.value = _list.value.copy(loading = true, error = null)
             val result = runCatching { withContext(Dispatchers.IO) { ChatRepository.fetchChats(ctx) } }
@@ -113,6 +114,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         userId = result.data.userId, conversations = sorted
                     )
                     publishUnread()
+                    updateSelfConversationPresentation(result.data.userId)
                 }
                 is CoreResult.Error -> {
                     val hasData = _list.value.conversations.isNotEmpty()
@@ -168,9 +170,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (convId > 0L && !force) {
                 val cached = withContext(Dispatchers.IO) { ChatCache.loadMessages(ctx, convId) }
                 if (cached != null && flow.value.messages.isEmpty()) {
+                    val myId = _list.value.userId
+                    val selfConversation = ChatRepository.isSelfConversation(cached.members, myId)
                     flow.value = flow.value.copy(
                         ready = true, conversationId = convId,
-                        title = flow.value.title.ifBlank { title },
+                        title = if (selfConversation) {
+                            ChatRepository.conversationParticipantName(cached.members, myId)
+                                ?.takeIf { it.isNotBlank() } ?: title
+                        } else flow.value.title.ifBlank { title },
                         members = cached.members, messages = cached.messages,
                         subtitle = subtitleFor(cached.members)
                     )
@@ -218,14 +225,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val data = result.data
                 val myId = _list.value.userId
                 val unread = computeUnread(data.messages, myId, unreadCountFor(convId))
+                val selfConversation = ChatRepository.isSelfConversation(data.members, myId)
+                val participantName = ChatRepository.conversationParticipantName(data.members, myId)
                 withContext(Dispatchers.IO) { ChatCache.saveMessages(ctx, convId, data) }
                 flow.value = flow.value.copy(
                     loading = false, ready = true, error = null, conversationId = convId,
                     members = data.members, messages = data.messages,
                     unreadIds = if (flow.value.messages.isEmpty()) unread else flow.value.unreadIds,
-                    title = flow.value.title.ifBlank {
-                        data.members.firstOrNull { it.id != myId }?.fullName.orEmpty()
-                    }.ifBlank { title },
+                    title = if (selfConversation) {
+                        participantName ?: title
+                    } else flow.value.title.ifBlank { participantName.orEmpty() }.ifBlank { title },
                     subtitle = subtitleFor(data.members)
                 )
                 if (unread.isNotEmpty()) markRead(convId)
@@ -285,9 +294,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun subtitleFor(members: List<CoreChatMember>): String = when {
+        ChatRepository.isSelfConversation(members, _list.value.userId) -> ""
         members.size > 2 -> ctx.getString(R.string.chat_participants, members.size)
         members.isNotEmpty() -> ctx.getString(R.string.chat_teacher_subtitle)
         else -> ""
+    }
+
+    /** Corrige também conversas abertas por notificação antes de o ID do usuário ser carregado. */
+    private fun updateSelfConversationPresentation(currentUserId: Long) {
+        if (currentUserId <= 0L) return
+        threads.values.forEach { flow ->
+            val state = flow.value
+            if (ChatRepository.isSelfConversation(state.members, currentUserId)) {
+                flow.value = state.copy(
+                    title = ChatRepository.conversationParticipantName(state.members, currentUserId)
+                        ?: state.title,
+                    subtitle = ""
+                )
+            }
+        }
     }
 
     fun markRead(convId: Long) {
@@ -340,7 +365,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteMessage(convId: Long, messageId: Long, forAll: Boolean) {
+    fun deleteMessage(convId: Long, messageId: Long) {
         if (convId <= 0L || messageId <= 0L) return
         val flow = mutThread("c$convId")
         val alvo = flow.value.messages.firstOrNull { it.id == messageId } ?: return
@@ -349,7 +374,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             unreadIds = flow.value.unreadIds - messageId
         )
         scope.launch {
-            val r = runCatching { withContext(Dispatchers.IO) { ChatRepository.deleteMessage(ctx, messageId, forAll) } }
+            val r = runCatching { withContext(Dispatchers.IO) { ChatRepository.deleteMessage(ctx, messageId) } }
                 .getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
             when (r) {
                 is CoreResult.Success -> {
