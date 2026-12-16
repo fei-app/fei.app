@@ -28,118 +28,110 @@ object ChatRepository {
     private const val KEY_MESSAGE_PREFIX = "last_message_"
 
     suspend fun fetchChats(context: Context): CoreResult<CoreChatData> = withContext(Dispatchers.IO) {
-        val [user, pass] = credentials(context)
-        OpenFeiCore.fetchChats(user, pass)
+        val (u, p) = credentials(context); OpenFeiCore.fetchChats(u, p)
     }
 
     suspend fun fetchMessages(context: Context, conversationId: Long): CoreResult<CoreChatMessagesData> =
         withContext(Dispatchers.IO) {
-            val [user, pass] = credentials(context)
-            OpenFeiCore.fetchChatMessages(user, pass, conversationId)
+            val (u, p) = credentials(context); OpenFeiCore.fetchChatMessages(u, p, conversationId)
         }
 
     suspend fun fetchTeachers(context: Context): CoreResult<List<CoreChatTeacher>> =
         withContext(Dispatchers.IO) {
-            val [user, pass] = credentials(context)
-            OpenFeiCore.fetchChatTeachers(user, pass)
+            val (u, p) = credentials(context); OpenFeiCore.fetchChatTeachers(u, p)
         }
 
     suspend fun openChatWithTeacher(context: Context, teacherId: Long): CoreResult<CoreChatOpenData> =
         withContext(Dispatchers.IO) {
-            val [user, pass] = credentials(context)
-            OpenFeiCore.openChatWithUser(user, pass, teacherId)
+            val (u, p) = credentials(context); OpenFeiCore.openChatWithUser(u, p, teacherId)
         }
 
     suspend fun sendMessage(
         context: Context, conversationId: Long, recipientId: Long, message: String
     ): CoreResult<CoreChatSendResult> = withContext(Dispatchers.IO) {
-        val [user, pass] = credentials(context)
-        OpenFeiCore.sendChatMessage(user, pass, conversationId, recipientId, message)
+        val (u, p) = credentials(context); OpenFeiCore.sendChatMessage(u, p, conversationId, recipientId, message)
     }
 
     suspend fun markRead(context: Context, conversationId: Long): CoreResult<Boolean> =
         withContext(Dispatchers.IO) {
-            val [user, pass] = credentials(context)
-            OpenFeiCore.markChatRead(user, pass, conversationId)
+            val (u, p) = credentials(context); OpenFeiCore.markChatRead(u, p, conversationId)
+        }
+
+    /** `forAll` = apagar para todos (só mensagens próprias; o servidor pode recusar). */
+    suspend fun deleteMessage(context: Context, messageId: Long, forAll: Boolean): CoreResult<Boolean> =
+        withContext(Dispatchers.IO) {
+            val (u, p) = credentials(context); OpenFeiCore.deleteChatMessage(u, p, messageId, forAll)
+        }
+
+    /** Apaga a conversa apenas para o usuário atual. */
+    suspend fun deleteConversation(context: Context, conversationId: Long): CoreResult<Boolean> =
+        withContext(Dispatchers.IO) {
+            val (u, p) = credentials(context); OpenFeiCore.deleteChatConversation(u, p, conversationId)
         }
 
     suspend fun syncNotifications(context: Context) = withContext(Dispatchers.IO) {
-        val [user, pass] = credentials(context)
+        val (user, pass) = credentials(context)
         when (val result = OpenFeiCore.fetchChats(user, pass)) {
             is CoreResult.Error -> Log.w(TAG, "Sync de chats falhou: ${result.message}")
             is CoreResult.Success -> processChatNotifications(context, user, pass, result.data)
         }
     }
 
-    private fun processChatNotifications(
+    private suspend fun processChatNotifications(
         context: Context, user: String, pass: String, data: CoreChatData
     ) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
         val owner = Integer.toHexString(user.trim().lowercase().hashCode())
         if (prefs.getString(KEY_OWNER, null) != owner) prefs.edit { clear() }
         val initialSync = !prefs.getBoolean(KEY_INITIALIZED, false)
-        prefs.edit {
+        val updates = prefs.edit()
 
-            runCatching { ChatCache.saveChats(context, data.userId, data.conversations) }
-            ChatPresence.publishUnread(data.conversations)
+        runCatching { ChatCache.saveChats(context, data.userId, data.conversations) }
+        ChatPresence.publishUnread(data.conversations)
 
-            for (conversation in data.conversations) {
-                if (conversation.id <= 0L) continue
-                val peerId = peerOf(conversation, data.userId)
-                val messages = if (conversation.unreadCount > 0L) {
-                    when (val history =
-                        OpenFeiCore.fetchChatMessages(user, pass, conversation.id)) {
-                        is CoreResult.Success -> {
-                            runCatching {
-                                ChatCache.saveMessages(
-                                    context,
-                                    conversation.id,
-                                    history.data
-                                )
-                            }
-                            history.data.messages.ifEmpty { conversation.messages }
-                        }
-
-                        is CoreResult.Error -> conversation.messages
+        for (conversation in data.conversations) {
+            if (conversation.id <= 0L) continue
+            val peerId = peerOf(conversation, data.userId)
+            val messages = if (conversation.unreadCount > 0L) {
+                when (val history = OpenFeiCore.fetchChatMessages(user, pass, conversation.id)) {
+                    is CoreResult.Success -> {
+                        runCatching { ChatCache.saveMessages(context, conversation.id, history.data) }
+                        history.data.messages.ifEmpty { conversation.messages }
                     }
-                } else conversation.messages
-
-                val latestId = messages.maxOfOrNull { it.id } ?: continue
-                val key = KEY_MESSAGE_PREFIX + conversation.id
-                val hasBaseline = prefs.contains(key)
-                val previousId = prefs.getLong(key, 0L)
-                val newIncoming = if (initialSync || !hasBaseline) emptyList() else messages
-                    .asSequence()
-                    .filter { it.id > previousId && it.userIdFrom != data.userId }
-                    .sortedBy { it.id }
-                    .toList()
-
-                // ★ Conversa aberta em primeiro plano: a tela já mostra em tempo real.
-                val suppress = ChatPresence.suppressNotification(conversation.id, peerId)
-                if (newIncoming.isNotEmpty() && !suppress) {
-                    val latest = newIncoming.last()
-                    Notifications.sendNewMessage(
-                        context = context,
-                        conversationId = conversation.id,
-                        peerId = peerId,
-                        title = conversationTitle(conversation, data.userId, context),
-                        preview = toPlainText(latest.text)
-                    )
+                    is CoreResult.Error -> conversation.messages
                 }
-                putLong(key, maxOf(previousId, latestId))
+            } else conversation.messages
+
+            val latestId = messages.maxOfOrNull { it.id } ?: continue
+            val key = KEY_MESSAGE_PREFIX + conversation.id
+            val hasBaseline = prefs.contains(key)
+            val previousId = prefs.getLong(key, 0L)
+            val newIncoming = if (initialSync || !hasBaseline) emptyList() else messages
+                .asSequence()
+                .filter { it.id > previousId && it.userIdFrom != data.userId }
+                .sortedBy { it.id }
+                .toList()
+
+            val suppress = ChatPresence.suppressNotification(conversation.id, peerId)
+            if (newIncoming.isNotEmpty() && !suppress) {
+                Notifications.sendNewMessage(
+                    context = context,
+                    conversationId = conversation.id,
+                    peerId = peerId,
+                    title = conversationTitle(conversation, data.userId, context),
+                    preview = toPlainText(newIncoming.last().text)
+                )
             }
-            putString(KEY_OWNER, owner)
-            putBoolean(KEY_INITIALIZED, true)
+            updates.putLong(key, maxOf(previousId, latestId))
         }
+        updates.putString(KEY_OWNER, owner)
+        updates.putBoolean(KEY_INITIALIZED, true).apply()
     }
 
     fun peerOf(conversation: CoreChatConversation, currentUserId: Long): Long =
         conversation.members.firstOrNull { it.id != currentUserId && it.id > 0L }?.id ?: 0L
 
-    /**
-     * HTML do Moodle → texto preservando a estrutura: <br>, <p>, <div>,
-     * listas e <hr> viram quebras de linha reais (o fromHtml puro colapsava).
-     */
+    /** HTML do Moodle → texto preservando quebras de linha, parágrafos e listas. */
     fun toPlainText(raw: String): String {
         if (raw.isBlank()) return ""
         val br = "\u2028"
@@ -150,7 +142,6 @@ object ChatRepository {
         s = s.replace(Regex("(?i)</(p|div|li|ul|ol|tr|table|h[1-6]|blockquote|pre|section|article)\\s*>"), br)
         s = s.replace(Regex("(?i)<(p|div|ul|ol|tr|table|h[1-6]|blockquote|pre|section|article)\\b[^>]*>"), br)
         s = s.replace(Regex("(?i)</td\\s*>"), " ")
-
         var out = Html.fromHtml(s, Html.FROM_HTML_MODE_LEGACY).toString()
         out = out.replace('\u2028', '\n').replace('\u00A0', ' ').replace("\r", "")
         out = out.lines().joinToString("\n") { it.trimEnd() }
@@ -162,10 +153,8 @@ object ChatRepository {
         conversation: CoreChatConversation, currentUserId: Long, context: Context
     ): String {
         if (conversation.name.isNotBlank()) return conversation.name
-        return conversation.members
-            .firstOrNull { it.id != currentUserId }
-            ?.fullName
-            ?.takeIf { it.isNotBlank() }
+        return conversation.members.firstOrNull { it.id != currentUserId }
+            ?.fullName?.takeIf { it.isNotBlank() }
             ?: context.getString(com.marinov.openfei.R.string.chat_conversation_fallback)
     }
 

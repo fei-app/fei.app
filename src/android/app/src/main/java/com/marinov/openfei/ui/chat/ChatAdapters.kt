@@ -1,6 +1,5 @@
 package com.marinov.openfei.ui.chat
 
-import android.annotation.SuppressLint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -33,12 +32,11 @@ internal fun formatChatTime(ts: Long): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts * 1000))
 }
 
-private fun dayKey(ts: Long): String {
+internal fun chatDayKey(ts: Long): String {
     val c = Calendar.getInstance().apply { timeInMillis = ts * 1000 }
     return "${c.get(Calendar.YEAR)}-${c.get(Calendar.DAY_OF_YEAR)}"
 }
 
-/** Rótulo do separador de data, estilo WhatsApp. */
 internal fun chatDateLabel(view: View, ts: Long): String {
     val then = Calendar.getInstance().apply { timeInMillis = ts * 1000 }
     val hoje = Calendar.getInstance()
@@ -55,21 +53,19 @@ internal fun chatDateLabel(view: View, ts: Long): String {
     }
 }
 
-internal fun chatDayKey(ts: Long) = dayKey(ts)
-
-private fun oval(color: Int): GradientDrawable =
+private fun oval(view: View, color: Int): GradientDrawable =
     GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
 
 // ------------------------------------------------------------------ lista
 
 class ConversationAdapter(
-    private val onClick: (CoreChatConversation) -> Unit
+    private val onClick: (CoreChatConversation) -> Unit,
+    private val onLongClick: (CoreChatConversation) -> Unit
 ) : RecyclerView.Adapter<ConversationAdapter.Holder>() {
 
     private var items: List<CoreChatConversation> = emptyList()
     private var userId = 0L
 
-    @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<CoreChatConversation>, currentUserId: Long) {
         items = list.toList(); userId = currentUserId; notifyDataSetChanged()
     }
@@ -97,7 +93,7 @@ class ConversationAdapter(
             title.setTypeface(null, if (unread) Typeface.BOLD else Typeface.NORMAL)
             avatar.text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
             avatar.background = oval(
-                MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorPrimaryContainer)
+                itemView, MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorPrimaryContainer)
             )
             preview.text = ChatRepository.toPlainText(last?.text.orEmpty())
                 .replace("\n", " ")
@@ -106,12 +102,11 @@ class ConversationAdapter(
             time.text = if (last != null) chatDateLabel(itemView, last.timeCreated) else ""
             badge.isVisible = unread
             badge.text = if (item.unreadCount > 99L) "99+" else item.unreadCount.toString()
-            badge.background = oval(
-                MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorPrimary)
-            )
+            badge.background = oval(itemView, MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorPrimary))
             card.strokeWidth = if (unread) dp(itemView, 1) else 0
             card.strokeColor = MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorPrimary)
             card.setOnClickListener { onClick(item) }
+            card.setOnLongClickListener { onLongClick(item); true }
         }
     }
 }
@@ -124,7 +119,6 @@ class TeacherAdapter(
 
     private var items: List<CoreChatTeacher> = emptyList()
 
-    @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<CoreChatTeacher>) { items = list.toList(); notifyDataSetChanged() }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -142,7 +136,7 @@ class TeacherAdapter(
             name.text = item.fullName
             avatar.text = item.fullName.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
             avatar.background = oval(
-                MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSecondaryContainer)
+                itemView, MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSecondaryContainer)
             )
             avatar.setTextColor(
                 MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorOnSecondaryContainer)
@@ -161,6 +155,7 @@ sealed class ChatRow {
     object UnreadDivider : ChatRow()
     data class Message(
         val key: String,
+        val messageId: Long,
         val text: String,
         val time: Long,
         val own: Boolean,
@@ -172,7 +167,8 @@ sealed class ChatRow {
 }
 
 class MessageAdapter(
-    private val onRetry: (Long) -> Unit
+    private val onRetry: (Long) -> Unit,
+    private val onLongPress: (ChatRow.Message) -> Unit
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(DIFF) {
 
     companion object {
@@ -185,10 +181,10 @@ class MessageAdapter(
         private const val TYPE_DATE = 2
 
         private val DIFF = object : DiffUtil.ItemCallback<ChatRow>() {
-            override fun areItemsTheSame(a: ChatRow, b: ChatRow) = when (a) {
-                is ChatRow.UnreadDivider if b is ChatRow.UnreadDivider -> true
-                is ChatRow.Date if b is ChatRow.Date -> a.key == b.key
-                is ChatRow.Message if b is ChatRow.Message -> a.key == b.key
+            override fun areItemsTheSame(a: ChatRow, b: ChatRow) = when {
+                a is ChatRow.UnreadDivider && b is ChatRow.UnreadDivider -> true
+                a is ChatRow.Date && b is ChatRow.Date -> a.key == b.key
+                a is ChatRow.Message && b is ChatRow.Message -> a.key == b.key
                 else -> false
             }
             override fun areContentsTheSame(a: ChatRow, b: ChatRow) = a == b
@@ -232,7 +228,6 @@ class MessageAdapter(
         private val time: TextView = view.findViewById(R.id.msg_time)
         private val status: TextView = view.findViewById(R.id.msg_status)
 
-        @SuppressLint("SetTextI18n")
         fun bind(row: ChatRow.Message) {
             val ctx = itemView.context
             val own = row.own
@@ -291,9 +286,11 @@ class MessageAdapter(
             }
 
             val retryId = row.retryLocalId
+            card.isClickable = true
             card.setOnClickListener(
                 if (row.status == STATUS_FAILED && retryId != null) View.OnClickListener { onRetry(retryId) } else null
             )
+            card.setOnLongClickListener { onLongPress(row); true }
         }
     }
 }

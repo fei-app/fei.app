@@ -1,5 +1,4 @@
 #pragma once
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -7,8 +6,8 @@ extern "C" {
 void openfei_free_string(char* ptr);
 
 /* ---------------- Sessões ---------------- */
-void openfei_clear_session(void);         /* FEI + Moodle */
-void openfei_clear_moodle_session(void);  /* somente Moodle */
+void openfei_clear_session(void);
+void openfei_clear_moodle_session(void);
 
 /* ---------------- Rede / login ---------------- */
 char* openfei_is_online(void);
@@ -23,12 +22,7 @@ char* openfei_fetch_aulas(void);
 char* openfei_fetch_perfil(void);
 char* openfei_fetch_provas_fei(void);
 char* openfei_fetch_boletos(void);
-
-char* openfei_download_boleto(
-        const char* titulo_id,
-        const char* vencimento,
-        const char* out_dir
-);
+char* openfei_download_boleto(const char* titulo_id, const char* vencimento, const char* out_dir);
 
 /* ---------------- Moodle ---------------- */
 char* openfei_fetch_eventos_moodle(const char* user, const char* pass);
@@ -39,14 +33,12 @@ char* openfei_open_chat_with_user(const char* user, const char* pass, const char
 char* openfei_send_chat_message(const char* user, const char* pass, const char* conversation_id,
                                 const char* recipient_id, const char* message);
 char* openfei_mark_chat_read(const char* user, const char* pass, const char* conversation_id);
-
-char* openfei_download_anexo_moodle(
-        const char* user,
-        const char* pass,
-        const char* url,
-        const char* nome,
-        const char* out_dir
-);
+/* delete_for_all: "1" = apagar para todos, "0" = só para mim. */
+char* openfei_delete_chat_message(const char* user, const char* pass,
+                                  const char* message_id, const char* delete_for_all);
+char* openfei_delete_chat_conversation(const char* user, const char* pass, const char* conversation_id);
+char* openfei_download_anexo_moodle(const char* user, const char* pass, const char* url,
+                                    const char* nome, const char* out_dir);
 
 #ifdef __cplusplus
 }

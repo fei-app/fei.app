@@ -5,12 +5,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.behavior.HideBottomViewOnScrollBehavior
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.marinov.openfei.R
 import com.marinov.openfei.background.Notifications
 import com.marinov.openfei.ui.main.MainActivity
@@ -41,6 +43,9 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
         fun openTeachers()
         fun closeDetail()
         fun onThreadConversationResolved(convId: Long, title: String)
+        fun confirmDeleteConversation(conversationId: Long, title: String)
+        fun confirmDeleteMessage(conversationId: Long, messageId: Long, own: Boolean)
+        fun confirmDiscardPending(onConfirm: () -> Unit)
     }
 
     interface Refreshable { fun refreshFromSwipe() }
@@ -61,30 +66,53 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
     private var savedNavBehavior: CoordinatorLayout.Behavior<View>? = null
     private var pendingConversationId = 0L
 
-    val chatNavigator: Navigator
-        field = object : Navigator {
-            override fun openConversation(conversationId: Long, title: String) {
-                cancelarNotificacao(conversationId)
-                detail = Detail.Thread(conversationId, 0L, title); render()
-            }
-
-            override fun openTeacher(teacherId: Long, title: String) {
-                detail = Detail.Thread(0L, teacherId, title); render()
-            }
-
-            override fun openTeachers() {
-                detail = Detail.Teachers; render()
-            }
-
-            override fun closeDetail() {
-                detail = null; render()
-            }
-
-            override fun onThreadConversationResolved(convId: Long, title: String) {
-                cancelarNotificacao(convId)
-                detail = Detail.Thread(convId, 0L, title)
-            }
+    private val navigator = object : Navigator {
+        override fun openConversation(conversationId: Long, title: String) {
+            cancelarNotificacao(conversationId)
+            detail = Detail.Thread(conversationId, 0L, title); render()
         }
+        override fun openTeacher(teacherId: Long, title: String) {
+            detail = Detail.Thread(0L, teacherId, title); render()
+        }
+        override fun openTeachers() { detail = Detail.Teachers; render() }
+        override fun closeDetail() { detail = null; render() }
+        override fun onThreadConversationResolved(convId: Long, title: String) {
+            cancelarNotificacao(convId)
+            detail = Detail.Thread(convId, 0L, title)
+        }
+        override fun confirmDeleteConversation(conversationId: Long, title: String) {
+            if (!isAdded || conversationId <= 0L) return
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.chat_delete_conversation_title)
+                .setMessage(getString(R.string.chat_delete_conversation_msg, title))
+                .setPositiveButton(R.string.chat_delete) { _, _ -> vm.deleteConversation(conversationId) }
+                .setNegativeButton(R.string.cancelar, null)
+                .show()
+        }
+        override fun confirmDeleteMessage(conversationId: Long, messageId: Long, own: Boolean) {
+            if (!isAdded || conversationId <= 0L || messageId <= 0L) return
+            val opcoes = mutableListOf(getString(R.string.chat_delete_for_me))
+            if (own) opcoes.add(getString(R.string.chat_delete_for_all))
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.chat_delete_message_title)
+                .setItems(opcoes.toTypedArray()) { _, i ->
+                    vm.deleteMessage(conversationId, messageId, own && i == 1)
+                }
+                .setNegativeButton(R.string.cancelar, null)
+                .show()
+        }
+        override fun confirmDiscardPending(onConfirm: () -> Unit) {
+            if (!isAdded) return
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.chat_discard_pending_title)
+                .setMessage(R.string.chat_discard_pending_msg)
+                .setPositiveButton(R.string.chat_discard) { _, _ -> onConfirm() }
+                .setNegativeButton(R.string.cancelar, null)
+                .show()
+        }
+    }
+
+    val chatNavigator: Navigator get() = navigator
 
     fun abrirConversaDireta(conversationId: Long) {
         if (conversationId <= 0L) return
@@ -151,7 +179,7 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (detail != null) chatNavigator.closeDetail()
+                    if (detail != null) navigator.closeDetail()
                     else (activity as? MainActivity)?.navigateToHome()
                 }
             }
@@ -167,6 +195,21 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
                     if (st.offline && empty && !st.loading) View.VISIBLE else View.GONE
                 barOffline?.visibility = if (st.offline && !empty) View.VISIBLE else View.GONE
                 if (!st.loading) (activity as? MainActivity)?.setRefreshing(false)
+            }
+        }
+
+        // Feedback das exclusões + fechamento do painel se a conversa sumiu.
+        viewLifecycleOwner.lifecycleScope.launch {
+            vm.events.collect { ev ->
+                if (!isAdded) return@collect
+                when (ev) {
+                    is ChatViewModel.ChatEvent.Feedback ->
+                        Toast.makeText(requireContext(), ev.message, Toast.LENGTH_LONG).show()
+                    is ChatViewModel.ChatEvent.ConversationRemoved -> {
+                        val d = detail
+                        if (d is Detail.Thread && d.convId == ev.conversationId) navigator.closeDetail()
+                    }
+                }
             }
         }
     }
@@ -205,7 +248,6 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
             val tag = if (d == null) TAG_LIST else TAG_DETAIL
             fm.beginTransaction().replace(R.id.chat_list_container, frag, tag).commit()
         }
-        // ★ Conversa aberta não tem pull-to-refresh.
         (activity as? MainActivity)?.setChatRefreshEnabled(detail !is Detail.Thread)
         lockBottomNav()
     }

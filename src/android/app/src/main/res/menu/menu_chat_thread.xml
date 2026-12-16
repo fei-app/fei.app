@@ -2,4 +2,5 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/action_chat_tone" android:title="@string/chat_tone_menu" />
     <item android:id="@+id/action_chat_export" android:title="@string/chat_export" />
+    <item android:id="@+id/action_chat_delete" android:title="@string/chat_delete_conversation" />
 </menu>

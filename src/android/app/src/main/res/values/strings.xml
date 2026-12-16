@@ -190,6 +190,19 @@
     <string name="chat_tone_system">Escolher do sistema…</string>
     <string name="chat_tone_saved">Toque atualizado</string>
     <string name="chat_tone_channel_desc">Mensagens de %1$s</string>
+    <string name="chat_delete">Apagar</string>
+    <string name="chat_discard">Descartar</string>
+    <string name="chat_delete_message_title">Apagar mensagem</string>
+    <string name="chat_delete_for_me">Apagar para mim</string>
+    <string name="chat_delete_for_all">Apagar para todos</string>
+    <string name="chat_delete_conversation">Apagar conversa</string>
+    <string name="chat_delete_conversation_title">Apagar conversa</string>
+    <string name="chat_delete_conversation_msg">Apagar a conversa com %1$s? As mensagens serão removidas apenas para você.</string>
+    <string name="chat_delete_conversation_done">Conversa apagada</string>
+    <string name="chat_delete_message_done">Mensagem apagada</string>
+    <string name="chat_delete_error">Não foi possível apagar: %1$s</string>
+    <string name="chat_discard_pending_title">Descartar mensagem</string>
+    <string name="chat_discard_pending_msg">Esta mensagem não chegou a ser enviada. Descartar?</string>
 
     <!-- ==================== NOTIFICAÇÕES ==================== -->
     <string name="notif_canal_servico">Serviço em segundo plano</string>

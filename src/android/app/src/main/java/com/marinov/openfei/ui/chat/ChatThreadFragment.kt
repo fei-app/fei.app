@@ -36,8 +36,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.net.toUri
 
 class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
 
@@ -96,7 +94,7 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         convId = savedInstanceState?.getLong(ARG_CONV) ?: arguments?.getLong(ARG_CONV, 0L) ?: 0L
         teacherId = savedInstanceState?.getLong(ARG_TEACHER) ?: arguments?.getLong(ARG_TEACHER, 0L) ?: 0L
         argTitle = savedInstanceState?.getString(ARG_TITLE) ?: arguments?.getString(ARG_TITLE).orEmpty()
-        peerId = savedInstanceState?.getLong(ARG_TEACHER) ?: teacherId
+        peerId = teacherId
 
         root = view.findViewById(R.id.chat_thread_root)
         recycler = view.findViewById(R.id.recycler_messages)
@@ -108,7 +106,6 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         send = view.findViewById(R.id.btn_send_chat)
         more = view.findViewById(R.id.btn_chat_more)
 
-        // ★ Sobe com o teclado (edge-to-edge): padding inferior = IME.
         val pl = root.paddingLeft; val pt = root.paddingTop; val pr = root.paddingRight
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
@@ -121,7 +118,10 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         }
         ViewCompat.requestApplyInsets(root)
 
-        adapter = MessageAdapter { localId -> vm.retry(convId, teacherId, localId) }
+        adapter = MessageAdapter(
+            onRetry = { localId -> vm.retry(convId, teacherId, localId) },
+            onLongPress = { row -> onMessageLongPress(row) }
+        )
         recycler.layoutManager = LinearLayoutManager(requireContext()).apply { stackFromEnd = true }
         recycler.adapter = adapter
 
@@ -161,7 +161,7 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
                 if (convId > 0L && ChatPresence.isForeground &&
                     viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 ) vm.pollConversation(convId)
-                delay(POLL_INTERVAL_MS.milliseconds)
+                delay(POLL_INTERVAL_MS)
             }
         }
     }
@@ -230,16 +230,16 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
             val status = if (own) (if (m.timeRead > 0L) MessageAdapter.STATUS_READ else MessageAdapter.STATUS_SENT) else 0
             rows.add(
                 ChatRow.Message(
-                    key = "m${m.id}", text = ChatRepository.toPlainText(m.text), time = m.timeCreated,
-                    own = own, unread = unread, sender = sender, status = status
+                    key = "m${m.id}", messageId = m.id, text = ChatRepository.toPlainText(m.text),
+                    time = m.timeCreated, own = own, unread = unread, sender = sender, status = status
                 )
             )
         }
         st.pending.forEach { p ->
             rows.add(
                 ChatRow.Message(
-                    key = "p${p.localId}", text = p.text, time = p.time, own = true, unread = false,
-                    sender = null,
+                    key = "p${p.localId}", messageId = 0L, text = p.text, time = p.time, own = true,
+                    unread = false, sender = null,
                     status = if (p.failed) MessageAdapter.STATUS_FAILED else MessageAdapter.STATUS_SENDING,
                     retryLocalId = p.localId
                 )
@@ -265,6 +265,17 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         if (!st.loading) (activity as? MainActivity)?.setRefreshing(false)
     }
 
+    /** Segurar a mensagem: apagar para mim / para todos (ou descartar rascunho). */
+    private fun onMessageLongPress(row: ChatRow.Message) {
+        val local = row.retryLocalId
+        if (local != null) {
+            nav?.confirmDiscardPending { vm.discardPending(convId, teacherId, local) }
+            return
+        }
+        if (convId <= 0L || row.messageId <= 0L) return
+        nav?.confirmDeleteMessage(convId, row.messageId, row.own)
+    }
+
     private fun sendCurrent() {
         val text = input.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
@@ -274,15 +285,17 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
         vm.send(convId, teacherId, argTitle, text)
     }
 
-    // ------------------------------------------------------------ menu ⋮
-
     private fun showOverflow(anchor: View) {
         val popup = PopupMenu(requireContext(), anchor)
         popup.menuInflater.inflate(R.menu.menu_chat_thread, popup.menu)
+        popup.menu.findItem(R.id.action_chat_delete)?.isVisible = convId > 0L
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_chat_export -> { exportar(); true }
                 R.id.action_chat_tone -> { escolherToque(); true }
+                R.id.action_chat_delete -> {
+                    nav?.confirmDeleteConversation(convId, name.text.toString()); true
+                }
                 else -> false
             }
         }
@@ -361,7 +374,7 @@ class ChatThreadFragment : Fragment(), ChatFragment.Refreshable {
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
             putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, getString(R.string.chat_tone_menu))
             if (atual != null && atual != ChatAudio.TONE_SILENT && atual.startsWith("content://")) {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, atual.toUri())
+                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(atual))
             }
         }
         runCatching { tonePicker.launch(intent) }

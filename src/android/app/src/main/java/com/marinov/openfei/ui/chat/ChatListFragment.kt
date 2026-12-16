@@ -15,15 +15,13 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.marinov.openfei.R
 import com.marinov.openfei.core.CoreChatConversation
+import com.marinov.openfei.data.ChatRepository
 import com.marinov.openfei.ui.main.MainActivity
 import kotlinx.coroutines.launch
 
-/** Lista de conversas — única tela com o cabeçalho "Chat" + "Nova conversa". */
 class ChatListFragment : Fragment(), ChatFragment.Refreshable {
 
-    private val vm: ChatViewModel by lazy {
-        ViewModelProvider(requireParentFragment())[ChatViewModel::class.java]
-    }
+    private val vm: ChatViewModel by lazy { ViewModelProvider(requireParentFragment())[ChatViewModel::class.java] }
     private val nav get() = (parentFragment as? ChatFragment)?.chatNavigator
 
     private lateinit var recycler: RecyclerView
@@ -43,13 +41,14 @@ class ChatListFragment : Fragment(), ChatFragment.Refreshable {
         loading = view.findViewById(R.id.chat_list_loading)
         topProgress = view.findViewById(R.id.chat_list_progress)
 
-        adapter = ConversationAdapter { conv -> onConversationClick(conv) }
+        adapter = ConversationAdapter(
+            onClick = { conv -> nav?.openConversation(conv.id, titulo(conv)) },
+            onLongClick = { conv -> nav?.confirmDeleteConversation(conv.id, titulo(conv)) }
+        )
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
 
-        view.findViewById<MaterialButton>(R.id.btn_new_chat).setOnClickListener {
-            nav?.openTeachers()
-        }
+        view.findViewById<MaterialButton>(R.id.btn_new_chat).setOnClickListener { nav?.openTeachers() }
         empty.setOnClickListener {
             if (vm.listState.value.error != null) vm.refreshList(force = true)
         }
@@ -58,38 +57,25 @@ class ChatListFragment : Fragment(), ChatFragment.Refreshable {
             vm.listState.collect { st ->
                 if (!isAdded) return@collect
                 adapter.submit(st.conversations, st.userId)
-
-                // Barra fina no topo (padrão Home) quando já há conteúdo e
-                // está atualizando em segundo plano. Não sobrepõe a lista.
                 topProgress.isVisible = st.loading && st.conversations.isNotEmpty()
-
-                // Spinner central SOMENTE quando não há nada para mostrar.
-                val showLoading = st.loading && st.conversations.isEmpty() &&
-                        st.error == null && !st.offline
+                val showLoading = st.loading && st.conversations.isEmpty() && st.error == null && !st.offline
                 loading.isVisible = showLoading
                 recycler.isVisible = !showLoading && st.conversations.isNotEmpty()
                 empty.visibility = when {
                     showLoading || st.conversations.isNotEmpty() || st.loading -> View.GONE
-                    st.error != null -> View.VISIBLE
-                    st.ready -> View.VISIBLE
+                    st.error != null || st.ready -> View.VISIBLE
                     else -> View.GONE
                 }
                 if (st.error != null && st.conversations.isEmpty() && !st.loading) {
                     empty.text = getString(R.string.chat_loading_error, st.error)
-                } else {
-                    empty.setText(R.string.chat_empty)
-                }
+                } else empty.setText(R.string.chat_empty)
                 if (!st.loading) (activity as? MainActivity)?.setRefreshing(false)
             }
         }
     }
 
-    private fun onConversationClick(conv: CoreChatConversation) {
-        val title = com.marinov.openfei.data.ChatRepository.conversationTitle(
-            conv, vm.listState.value.userId, requireContext()
-        )
-        nav?.openConversation(conv.id, title)
-    }
+    private fun titulo(conv: CoreChatConversation): String =
+        ChatRepository.conversationTitle(conv, vm.listState.value.userId, requireContext())
 
     override fun refreshFromSwipe() = vm.refreshList(force = true)
 }
