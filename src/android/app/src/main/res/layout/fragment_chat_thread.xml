@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/chat_thread_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/fundocartao"
@@ -13,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="8dp"
         android:paddingTop="8dp"
-        android:paddingEnd="16dp"
+        android:paddingEnd="4dp"
         android:paddingBottom="8dp">
 
         <ImageButton
@@ -48,6 +49,15 @@
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btn_chat_more"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_more_options"
+            android:src="@drawable/ic_more_vert"
+            app:tint="?attr/colorOnSurface" />
     </LinearLayout>
 
     <View
@@ -65,8 +75,8 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp" />
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp" />
 
         <ProgressBar
             android:id="@+id/progress_messages"
@@ -91,36 +101,46 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:gravity="bottom"
         android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingTop="8dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="10dp">
 
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            app:boxBackgroundColor="?attr/colorSurfaceVariant"
             app:boxBackgroundMode="filled"
+            app:boxCollapsedPaddingTop="0dp"
             app:boxCornerRadiusBottomEnd="24dp"
             app:boxCornerRadiusBottomStart="24dp"
             app:boxCornerRadiusTopEnd="24dp"
             app:boxCornerRadiusTopStart="24dp"
+            app:boxStrokeWidth="0dp"
+            app:boxStrokeWidthFocused="0dp"
             app:hintEnabled="false">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/edit_chat_message"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="center_vertical"
                 android:hint="@string/chat_message_hint"
                 android:imeOptions="actionSend"
                 android:inputType="textCapSentences|textMultiLine"
                 android:maxLength="4000"
-                android:maxLines="4"
+                android:maxLines="5"
                 android:minLines="1"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp" />
+                android:paddingStart="18dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="14dp"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton

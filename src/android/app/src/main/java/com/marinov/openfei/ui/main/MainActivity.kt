@@ -5,9 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -19,6 +22,7 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.view.MenuItemCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -28,12 +32,14 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.behavior.HideBottomViewOnScrollBehavior
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigationrail.NavigationRailView
 import com.marinov.openfei.BuildConfig
 import com.marinov.openfei.R
 import com.marinov.openfei.app.AppMode
 import com.marinov.openfei.background.SyncScheduler
+import com.marinov.openfei.cache.ChatCache
 import com.marinov.openfei.data.DataInitializer
 import com.marinov.openfei.login.AuthState
 import com.marinov.openfei.login.CredentialsStore
@@ -43,6 +49,7 @@ import com.marinov.openfei.login.SessionResult
 import com.marinov.openfei.network.NetworkChecker
 import com.marinov.openfei.ui.boletos.BoletosFragment
 import com.marinov.openfei.ui.chat.ChatFragment
+import com.marinov.openfei.ui.chat.ChatPresence
 import com.marinov.openfei.ui.home.HomeFragment
 import com.marinov.openfei.ui.horarios.HorariosAula
 import com.marinov.openfei.ui.login.LoginActivity
@@ -80,6 +87,10 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_LAST_SKIPPED_VERSION = "last_skipped_version"
         private const val MAX_UPDATE_SKIPS = 3
 
+        /** Bolinha de não lidas: fração do ícone e margem interna. */
+        private const val BADGE_SIZE_RATIO = 0.50f
+        private const val BADGE_MARGIN_RATIO = 0.05f
+
         private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var loginAttempted = false
 
@@ -101,15 +112,15 @@ class MainActivity : AppCompatActivity() {
     private var isUpdatingSelection = false
     private var isKeypadListenerAdded = false
     private var lastTabletMode: Boolean? = null
+    private var chatRefreshAllowed = true
+
+    /** Item do chat na topbar; a bolinha de não lidas é desenhada no ícone. */
+    private var chatMenuItem: MenuItem? = null
+    private var unreadCount = 0
 
     private val updateScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var hasCheckedUpdateOnOpen = false
 
-    /**
-     * ★ Deep link (notificação/atalho) capturado no onCreate/onNewIntent e
-     * consumido SOMENTE quando a UI está pronta. Sobrevive a recreate()
-     * (renovação de sessão) e a intent que chega antes do primeiro layout.
-     */
     private var pendingDestination: String? = null
     private var pendingConversationId = 0L
 
@@ -131,7 +142,6 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_main)
 
-        // ★ Captura o link ANTES de qualquer navegação (e restaura se houve recreate).
         pendingDestination = savedInstanceState?.getString(KEY_PENDING_DEST)
         pendingConversationId = savedInstanceState?.getLong(KEY_PENDING_CONV, 0L) ?: 0L
         captureDeepLink(intent)
@@ -186,24 +196,31 @@ class MainActivity : AppCompatActivity() {
                 rootView.viewTreeObserver.removeOnGlobalLayoutListener(this)
                 isLayoutReady = true
                 configureNavigationForDevice()
-                // ★ O link tem prioridade e é consumido mesmo com savedInstanceState.
                 if (!consumePendingDeepLink() && savedInstanceState == null) {
-                    if (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) == null) {
-                        navigateToHome()
-                    }
+                    if (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) == null) navigateToHome()
                 }
             }
         })
 
-        // ★ Com link pendente NÃO montamos a Home na frente (evita flash e
-        //   evita que o check de sessão da Home roube a navegação).
         if (savedInstanceState == null && pendingDestination == null) {
             navigateToHome()
             checkForUpdateOnOpen()
         }
+
+        lifecycleScope.launch {
+            ChatPresence.unread.collect { count ->
+                unreadCount = count
+                applyChatBadge()
+            }
+        }
+        lifecycleScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                runCatching { ChatCache.loadChats(applicationContext) }.getOrNull()
+            }
+            cached?.let { ChatPresence.publishUnread(it.conversations) }
+        }
     }
 
-    /** Extrai destination/conversation_id do intent e guarda como pendente. */
     private fun captureDeepLink(intent: Intent?) {
         val dest = intent?.getStringExtra("destination") ?: return
         intent.removeExtra("destination")
@@ -214,7 +231,6 @@ class MainActivity : AppCompatActivity() {
         pendingConversationId = convId
     }
 
-    /** Navega para o link pendente. true = consumido. */
     private fun consumePendingDeepLink(): Boolean {
         val dest = pendingDestination ?: return false
         val convId = pendingConversationId
@@ -241,12 +257,9 @@ class MainActivity : AppCompatActivity() {
         updateRefreshLayoutState()
         ViewCompat.requestApplyInsets(findViewById(R.id.main))
         val atual = lastTabletMode
-        if (anterior != null && atual != null && anterior != atual) {
-            aoMudarModoLayout(atual)
-        }
+        if (anterior != null && atual != null && anterior != atual) aoMudarModoLayout(atual)
     }
 
-    /** detach + attach em transactions SEPARADAS → recria a view, preserva a instância. */
     private fun recriarViewDoFragmento(frag: Fragment) {
         if (!frag.isAdded || supportFragmentManager.isStateSaved) return
         runCatching {
@@ -256,21 +269,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun aoMudarModoLayout(tabletAgora: Boolean) {
-        val real = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
-            ?: currentFragment ?: return
+        val real = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) ?: currentFragment ?: return
         currentFragment = real
         when (real) {
             is MateriadeProva -> if (tabletAgora) {
-                if (supportFragmentManager.backStackEntryCount > 0) {
-                    supportFragmentManager.popBackStackImmediate()
-                }
+                if (supportFragmentManager.backStackEntryCount > 0) supportFragmentManager.popBackStackImmediate()
                 val cal = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
                 currentFragment = cal
                 currentFragmentId = R.id.option_calendario_provas
-                if (cal is CalendarioProvas) {
-                    cal.reinflandoPorRotacao = true
-                    recriarViewDoFragmento(cal)
-                }
+                if (cal is CalendarioProvas) { cal.reinflandoPorRotacao = true; recriarViewDoFragmento(cal) }
                 updateMenuSelection(currentFragmentId)
                 updateRefreshLayoutState()
             }
@@ -280,9 +287,7 @@ class MainActivity : AppCompatActivity() {
                 currentFragmentId = R.id.option_calendario_provas
                 real.reinflandoPorRotacao = true
                 recriarViewDoFragmento(real)
-                if (!tabletAgora) {
-                    real.criarDetalheFullscreen()?.let { openCustomFragment(it) }
-                }
+                if (!tabletAgora) real.criarDetalheFullscreen()?.let { openCustomFragment(it) }
                 updateMenuSelection(currentFragmentId)
                 updateRefreshLayoutState()
             }
@@ -292,33 +297,26 @@ class MainActivity : AppCompatActivity() {
 
     fun fecharDetalheFullscreen() {
         if (isFinishing || isDestroyed) return
-        if (supportFragmentManager.backStackEntryCount > 0) {
-            supportFragmentManager.popBackStackImmediate()
-        }
+        if (supportFragmentManager.backStackEntryCount > 0) supportFragmentManager.popBackStackImmediate()
         currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
-        currentFragmentId =
-            if (currentFragment is CalendarioProvas) R.id.option_calendario_provas else View.NO_ID
+        currentFragmentId = if (currentFragment is CalendarioProvas) R.id.option_calendario_provas else View.NO_ID
         updateMenuSelection(currentFragmentId)
         updateRefreshLayoutState()
         showBottomNavigation()
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         PermissionHelper.onPermissionResult(this, requestCode)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             runCatching {
                 ActivityCompat.requestPermissions(
-                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    REQUEST_NOTIFICATION_PERMISSION
+                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATION_PERMISSION
                 )
             }
         }
@@ -372,7 +370,6 @@ class MainActivity : AppCompatActivity() {
         if (isLayoutReady) {
             configureNavigationForDevice()
             invalidateOptionsMenu()
-            // Link que chegou antes do primeiro layout (ou após recreate).
             consumePendingDeepLink()
         }
         lifecycleScope.launch { checkConnectionAndSession() }
@@ -385,8 +382,15 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun isRefreshEnabled(): Boolean = when {
-        currentFragmentId == View.NO_ID -> currentFragment is RefreshableFragment
+    fun setChatRefreshEnabled(enabled: Boolean) {
+        chatRefreshAllowed = enabled
+        if (::swipeRefreshLayout.isInitialized) updateRefreshLayoutState()
+    }
+
+    private fun isRefreshEnabled(): Boolean = when (currentFragmentId) {
+        R.id.action_chat ->
+            chatRefreshAllowed && currentFragment is RefreshableFragment
+        View.NO_ID -> currentFragment is RefreshableFragment
         else -> REFRESHABLE_FRAGMENTS.contains(currentFragmentId)
     }
 
@@ -416,6 +420,7 @@ class MainActivity : AppCompatActivity() {
 
     fun openFragment(fragmentId: Int) {
         if (isFinishing || isDestroyed) return
+        chatRefreshAllowed = true
         swipeRefreshLayout.isRefreshing = false
         val fragment = when (fragmentId) {
             R.id.navigation_home -> HomeFragment()
@@ -465,21 +470,16 @@ class MainActivity : AppCompatActivity() {
         if (isTablet) {
             bottomNavContainer.visibility = View.GONE
             navRailContainer.visibility = View.VISIBLE
-            navRail.setOnItemSelectedListener { item ->
-                if (!isUpdatingSelection) openFragment(item.itemId); true
-            }
+            navRail.setOnItemSelectedListener { item -> if (!isUpdatingSelection) openFragment(item.itemId); true }
         } else {
             navRailContainer.visibility = View.GONE
             bottomNavContainer.visibility = View.VISIBLE
-            bottomNav.setOnItemSelectedListener { item ->
-                if (!isUpdatingSelection) openFragment(item.itemId); true
-            }
+            bottomNav.setOnItemSelectedListener { item -> if (!isUpdatingSelection) openFragment(item.itemId); true }
             if (!isKeypadListenerAdded) {
                 val rootView: View = findViewById(R.id.main)
                 rootView.viewTreeObserver.addOnGlobalLayoutListener {
                     if (isModoResponsavel) return@addOnGlobalLayoutListener
                     if (resources.getBoolean(R.bool.isTablet)) return@addOnGlobalLayoutListener
-                    // No chat a barra é controlada pelo host: não mexer aqui.
                     if (currentFragmentId == R.id.action_chat) return@addOnGlobalLayoutListener
                     val r = Rect()
                     rootView.getWindowVisibleDisplayFrame(r)
@@ -494,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openCustomFragment(fragment: Fragment) {
+        chatRefreshAllowed = true
         swipeRefreshLayout.isRefreshing = false
         currentFragment = fragment
         currentFragmentId = View.NO_ID
@@ -509,8 +510,55 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.top_app_bar_menu, menu)
-        menu.findItem(R.id.action_chat)?.isVisible = !isModoResponsavel
+        val chatItem = menu.findItem(R.id.action_chat)
+        chatItem?.isVisible = !isModoResponsavel
+        chatMenuItem = if (chatItem?.isVisible == true) chatItem else null
+        applyChatBadge()
         return true
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /**
+     * ★ Bolinha de não lidas DESENHADA no próprio ícone (LayerDrawable), no
+     * canto INFERIOR DIREITO, sem actionView — o item continua sendo um item
+     * de menu comum e o espaçamento entre chat/perfil/configurações é o nativo.
+     *
+     * Garantias de que ela não é cortada nem some:
+     *  - tamanho fixo (setLayerSize) + margem interna (setLayerInset): o canto
+     *    da bolinha é calculado como bounds.right/bottom − margem, sempre para
+     *    dentro dos limites do ícone;
+     *  - tamanho + margem < tamanho do ícone ⇒ o intrinsic do LayerDrawable
+     *    não cresce, então nada é redimensionado/clippado pelo Toolbar;
+     *  - iconTint do item é limpo: se houvesse tint, o AppCompat tingiria o
+     *    LayerDrawable inteiro (inclusive a bolinha) e ela ficaria invisível.
+     */
+    private fun applyChatBadge() {
+        val item = chatMenuItem ?: return
+        val toolbar = findViewById<MaterialToolbar>(R.id.topAppBar) ?: return
+        val base = ContextCompat.getDrawable(this, R.drawable.ic_chat)?.mutate() ?: return
+        base.setTint(
+            MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
+        )
+        MenuItemCompat.setIconTintList(item, null)
+
+        if (unreadCount <= 0) {
+            item.icon = base
+            return
+        }
+
+        val baseSize = if (base.intrinsicWidth > 0) base.intrinsicWidth else dp(24)
+        val dotSize = (baseSize * BADGE_SIZE_RATIO).toInt().coerceAtLeast(dp(6))
+        val margem = (baseSize * BADGE_MARGIN_RATIO).toInt()
+
+        val dot = ContextCompat.getDrawable(this, R.drawable.bg_chat_unread_dot)?.mutate()
+        if (dot is GradientDrawable) dot.setSize(dotSize, dotSize)
+
+        item.icon = if (dot == null) base else LayerDrawable(arrayOf(base, dot)).apply {
+            setLayerSize(1, dotSize, dotSize)
+            setLayerInset(1, 0, 0, margem, margem)
+            setLayerGravity(1, Gravity.BOTTOM or Gravity.END)
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
@@ -520,30 +568,21 @@ class MainActivity : AppCompatActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
-    /**
-     * ★ Abre o chat. Com [conversationId] > 0 (notificação), abre DIRETO a thread.
-     * Se o chat já está na tela, delega ao host — sem recriar fragmento/ViewModel.
-     * A barra inferior NÃO é mostrada aqui: o host a mantém oculta.
-     */
     fun openChat(conversationId: Long = 0L) {
         if (isModoResponsavel || isFinishing || isDestroyed) return
         swipeRefreshLayout.isRefreshing = false
-
         val existente = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? ChatFragment
         if (existente != null && currentFragmentId == R.id.action_chat) {
             if (conversationId > 0L) existente.abrirConversaDireta(conversationId)
             return
         }
-
         val fragment = ChatFragment.newInstance(conversationId)
         if (supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         }
         currentFragment = fragment
         currentFragmentId = R.id.action_chat
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.nav_host_fragment, fragment)
-            .commit()
+        supportFragmentManager.beginTransaction().replace(R.id.nav_host_fragment, fragment).commit()
         updateRefreshLayoutState()
     }
 
@@ -632,6 +671,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        chatMenuItem = null
         updateScope.cancel()
         if (::updateDownloader.isInitialized) updateDownloader.destroy()
         appScope.cancel()

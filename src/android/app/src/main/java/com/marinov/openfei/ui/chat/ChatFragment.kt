@@ -16,13 +16,6 @@ import com.marinov.openfei.background.Notifications
 import com.marinov.openfei.ui.main.MainActivity
 import kotlinx.coroutines.launch
 
-/**
- * Host do módulo de Chat.
- * - Sem back stack de children (IDs de container mudam entre phone/split).
- * - Trava a barra inferior e a devolve ao sair.
- * - Deep link: abrirConversaDireta() abre a thread vinda da notificação,
- *   mesmo que a view ainda não exista.
- */
 class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
 
     companion object {
@@ -66,32 +59,33 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
     private var barOffline: View? = null
     private var detail: Detail? = null
     private var savedNavBehavior: CoordinatorLayout.Behavior<View>? = null
-
-    /** Conversa pedida antes da view existir (notificação muito cedo). */
     private var pendingConversationId = 0L
 
-    private val navigator = object : Navigator {
-        override fun openConversation(conversationId: Long, title: String) {
-            cancelarNotificacao(conversationId)
-            detail = Detail.Thread(conversationId, 0L, title); render()
-        }
-        override fun openTeacher(teacherId: Long, title: String) {
-            detail = Detail.Thread(0L, teacherId, title); render()
-        }
-        override fun openTeachers() { detail = Detail.Teachers; render() }
-        override fun closeDetail() { detail = null; render() }
-        override fun onThreadConversationResolved(convId: Long, title: String) {
-            cancelarNotificacao(convId)
-            detail = Detail.Thread(convId, 0L, title)
-        }
-    }
+    val chatNavigator: Navigator
+        field = object : Navigator {
+            override fun openConversation(conversationId: Long, title: String) {
+                cancelarNotificacao(conversationId)
+                detail = Detail.Thread(conversationId, 0L, title); render()
+            }
 
-    val chatNavigator: Navigator get() = navigator
+            override fun openTeacher(teacherId: Long, title: String) {
+                detail = Detail.Thread(0L, teacherId, title); render()
+            }
 
-    /**
-     * ★ Chamado pela MainActivity quando uma notificação é tocada com o chat
-     * já aberto. Abre a conversa na hora, preservando ViewModel/cache.
-     */
+            override fun openTeachers() {
+                detail = Detail.Teachers; render()
+            }
+
+            override fun closeDetail() {
+                detail = null; render()
+            }
+
+            override fun onThreadConversationResolved(convId: Long, title: String) {
+                cancelarNotificacao(convId)
+                detail = Detail.Thread(convId, 0L, title)
+            }
+        }
+
     fun abrirConversaDireta(conversationId: Long) {
         if (conversationId <= 0L) return
         cancelarNotificacao(conversationId)
@@ -140,7 +134,6 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
             }
         }
 
-        // ★ Deep link tem prioridade sobre qualquer estado restaurado.
         if (pendingConversationId > 0L) {
             val id = pendingConversationId
             pendingConversationId = 0L
@@ -158,7 +151,7 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (detail != null) navigator.closeDetail()
+                    if (detail != null) chatNavigator.closeDetail()
                     else (activity as? MainActivity)?.navigateToHome()
                 }
             }
@@ -172,8 +165,7 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
                 val empty = st.conversations.isEmpty()
                 offlineScreen?.visibility =
                     if (st.offline && empty && !st.loading) View.VISIBLE else View.GONE
-                barOffline?.visibility =
-                    if (st.offline && !empty) View.VISIBLE else View.GONE
+                barOffline?.visibility = if (st.offline && !empty) View.VISIBLE else View.GONE
                 if (!st.loading) (activity as? MainActivity)?.setRefreshing(false)
             }
         }
@@ -200,26 +192,21 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
             fm.beginTransaction().remove(it).commitNowAllowingStateLoss()
         }
         if (split) {
-            fm.beginTransaction()
-                .replace(R.id.chat_list_container, ChatListFragment(), TAG_LIST)
-                .commit()
+            fm.beginTransaction().replace(R.id.chat_list_container, ChatListFragment(), TAG_LIST).commit()
             val d = detail
-            if (d == null) {
-                emptyPanel?.visibility = View.VISIBLE
-            } else {
+            if (d == null) emptyPanel?.visibility = View.VISIBLE
+            else {
                 emptyPanel?.visibility = View.GONE
-                fm.beginTransaction()
-                    .replace(R.id.chat_right_container, createDetail(d), TAG_DETAIL)
-                    .commit()
+                fm.beginTransaction().replace(R.id.chat_right_container, createDetail(d), TAG_DETAIL).commit()
             }
         } else {
             val d = detail
             val frag = if (d == null) ChatListFragment() else createDetail(d)
             val tag = if (d == null) TAG_LIST else TAG_DETAIL
-            fm.beginTransaction()
-                .replace(R.id.chat_list_container, frag, tag)
-                .commit()
+            fm.beginTransaction().replace(R.id.chat_list_container, frag, tag).commit()
         }
+        // ★ Conversa aberta não tem pull-to-refresh.
+        (activity as? MainActivity)?.setChatRefreshEnabled(detail !is Detail.Thread)
         lockBottomNav()
     }
 
@@ -268,12 +255,13 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
         lp.behavior = behavior
         @Suppress("UNCHECKED_CAST")
         (behavior as? HideBottomViewOnScrollBehavior<View>)?.let {
-            it.slideDown(container)
-            it.slideUp(container)
+            it.slideDown(container); it.slideUp(container)
         }
     }
 
     override fun onDestroyView() {
+        (activity as? MainActivity)?.setChatRefreshEnabled(true)
+        ChatPresence.leaveConversation()
         unlockBottomNav()
         super.onDestroyView()
     }

@@ -1,5 +1,6 @@
 package com.marinov.openfei.ui.chat
 
+import android.annotation.SuppressLint
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.marinov.openfei.R
@@ -7,6 +8,7 @@ import com.marinov.openfei.cache.ChatCache
 import com.marinov.openfei.core.CoreChatConversation
 import com.marinov.openfei.core.CoreChatMember
 import com.marinov.openfei.core.CoreChatMessage
+import com.marinov.openfei.core.CoreChatMessagesData
 import com.marinov.openfei.core.CoreChatTeacher
 import com.marinov.openfei.core.CoreResult
 import com.marinov.openfei.data.ChatRepository
@@ -20,10 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Estado único do chat: cache-first (disco → tela na hora) + refresh ao vivo.
- * Sobrevive à rotação/recriação de view; requisições em voo são deduplicadas.
- */
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     data class ListState(
@@ -42,9 +40,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val teachers: List<CoreChatTeacher> = emptyList()
     )
 
-    data class PendingMessage(
-        val localId: Long, val text: String, val time: Long, val failed: Boolean = false
-    )
+    data class PendingMessage(val localId: Long, val text: String, val time: Long, val failed: Boolean = false)
 
     data class ThreadState(
         val loading: Boolean = true,
@@ -73,13 +69,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var listJob: Job? = null
     private var teachersJob: Job? = null
     private val threadJobs = mutableMapOf<String, Job>()
+    private val pollJobs = mutableMapOf<String, Job>()
     private var started = false
 
-    fun threadState(key: String): StateFlow<ThreadState> =
-        threads.getOrPut(key) { MutableStateFlow(ThreadState()) }
-
-    private fun mutThread(key: String) =
-        threads.getOrPut(key) { MutableStateFlow(ThreadState()) }
+    fun threadState(key: String): StateFlow<ThreadState> = mutThread(key)
+    private fun mutThread(key: String) = threads.getOrPut(key) { MutableStateFlow(ThreadState()) }
 
     fun getDraft(key: String): String = drafts[key].orEmpty()
     fun setDraft(key: String, text: String) { drafts[key] = text }
@@ -89,6 +83,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         started = true
         refreshList(force = false)
     }
+
+    private fun publishUnread() = ChatPresence.publishUnread(_list.value.conversations)
 
     // ---------------------------------------------------------------- lista
 
@@ -100,6 +96,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _list.value = _list.value.copy(
                     userId = cached.userId, conversations = cached.conversations, ready = true
                 )
+                publishUnread()
             }
             _list.value = _list.value.copy(loading = true, error = null)
             val result = runCatching {
@@ -117,6 +114,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false, ready = true, offline = false,
                         userId = result.data.userId, conversations = sorted
                     )
+                    publishUnread()
                 }
                 is CoreResult.Error -> {
                     val hasData = _list.value.conversations.isNotEmpty()
@@ -182,14 +180,47 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             flow.value = flow.value.copy(loading = true, error = null, title = flow.value.title.ifBlank { title })
-            if (convId > 0L) fetchConversation(convId, title, flow)
-            else fetchTeacherChat(teacherId, title, flow)
+            if (convId > 0L) fetchConversation(convId, title, flow) else fetchTeacherChat(teacherId, title, flow)
         }
     }
 
-    private suspend fun fetchConversation(
-        convId: Long, title: String, flow: MutableStateFlow<ThreadState>
-    ) {
+    /**
+     * Polling de 10s da conversa aberta: silencioso (sem loading), só anexa
+     * mensagens novas, toca o som de recebimento e marca como lida.
+     */
+    fun pollConversation(convId: Long) {
+        if (convId <= 0L) return
+        val key = "c$convId"
+        if (pollJobs[key]?.isActive == true) return
+        pollJobs[key] = scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { ChatRepository.fetchMessages(ctx, convId) }
+            }.getOrElse { return@launch }
+            if (result !is CoreResult.Success) return@launch
+            val flow = mutThread(key)
+            val anteriores = flow.value.messages
+            val idsAntigos = anteriores.mapTo(HashSet()) { it.id }
+            val meuId = _list.value.userId
+            val novas = result.data.messages.filter { it.id !in idsAntigos }
+            val recebidas = if (anteriores.isNotEmpty() && meuId > 0L)
+                novas.filter { it.userIdFrom != meuId && it.userIdFrom > 0L } else emptyList()
+
+            flow.value = flow.value.copy(
+                loading = false, ready = true, error = null, conversationId = convId,
+                members = result.data.members.ifEmpty { flow.value.members },
+                messages = result.data.messages,
+                subtitle = subtitleFor(result.data.members).ifBlank { flow.value.subtitle },
+                unreadIds = flow.value.unreadIds + recebidas.map { it.id }
+            )
+            withContext(Dispatchers.IO) { ChatCache.saveMessages(ctx, convId, result.data) }
+            if (recebidas.isNotEmpty()) {
+                ChatAudio.playReceived()
+                markRead(convId)
+            }
+        }
+    }
+
+    private suspend fun fetchConversation(convId: Long, title: String, flow: MutableStateFlow<ThreadState>) {
         val result = runCatching {
             withContext(Dispatchers.IO) { ChatRepository.fetchMessages(ctx, convId) }
         }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
@@ -217,9 +248,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun fetchTeacherChat(
-        teacherId: Long, title: String, flow: MutableStateFlow<ThreadState>
-    ) {
+    private suspend fun fetchTeacherChat(teacherId: Long, title: String, flow: MutableStateFlow<ThreadState>) {
         val result = runCatching {
             withContext(Dispatchers.IO) { ChatRepository.openChatWithTeacher(ctx, teacherId) }
         }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
@@ -230,13 +259,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) {
                         ChatCache.saveMessages(
                             ctx, data.conversationId,
-                            com.marinov.openfei.core.CoreChatMessagesData(
-                                data.conversationId, data.members, data.messages
-                            )
+                            CoreChatMessagesData(data.conversationId, data.members, data.messages)
                         )
                     }
-                    val target = mutThread("c${data.conversationId}")
-                    target.value = ThreadState(
+                    mutThread("c${data.conversationId}").value = ThreadState(
                         loading = false, ready = true, conversationId = data.conversationId,
                         title = title, subtitle = subtitleFor(data.members),
                         members = data.members, messages = data.messages
@@ -251,26 +277,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-            is CoreResult.Error -> flow.value = flow.value.copy(
-                loading = false, ready = true, error = result.message
-            )
+            is CoreResult.Error -> flow.value = flow.value.copy(loading = false, ready = true, error = result.message)
         }
     }
 
     private fun unreadCountFor(convId: Long): Long =
         _list.value.conversations.firstOrNull { it.id == convId }?.unreadCount ?: 0L
 
-    private fun computeUnread(
-        messages: List<CoreChatMessage>, myId: Long, unreadCount: Long
-    ): Set<Long> {
+    private fun computeUnread(messages: List<CoreChatMessage>, myId: Long, unreadCount: Long): Set<Long> {
         if (myId <= 0L) return emptySet()
         val incoming = messages.filter { it.userIdFrom != myId }
-        val byFlag = incoming.filter { it.timeRead == 0L }.map { it.id }.toSet()
+        val byFlag = incoming.filter { it.timeRead == 0L }.mapTo(HashSet()) { it.id }
         val anyRead = messages.any { it.timeRead > 0L }
-        return if (anyRead || unreadCount <= 0L) {
-            if (anyRead) byFlag else emptySet()
-        } else {
-            incoming.sortedBy { it.timeCreated }.takeLast(unreadCount.toInt()).map { it.id }.toSet()
+        return when {
+            anyRead -> byFlag
+            unreadCount <= 0L -> emptySet()
+            else -> incoming.sortedBy { it.timeCreated }.takeLast(unreadCount.toInt()).mapTo(HashSet()) { it.id }
         }
     }
 
@@ -282,12 +304,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun markRead(convId: Long) {
         if (convId <= 0L) return
+        ChatPresence.markRead(convId)
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { ChatRepository.markRead(ctx, convId) } }
             val updated = _list.value.conversations.map {
                 if (it.id == convId) it.copy(unreadCount = 0L, isRead = true) else it
             }
             _list.value = _list.value.copy(conversations = updated)
+            publishUnread()
             withContext(Dispatchers.IO) { ChatCache.saveChats(ctx, _list.value.userId, updated) }
         }
     }
@@ -309,14 +333,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
             when (result) {
                 is CoreResult.Success -> {
+                    ChatAudio.playSend()
                     flow.value = flow.value.copy(
-                        sending = false,
-                        pending = flow.value.pending.filterNot { it.localId == localId }
+                        sending = false, pending = flow.value.pending.filterNot { it.localId == localId }
                     )
                     val newConv = result.data.conversationId
                     if (convId <= 0L && newConv > 0L) {
-                        val target = mutThread("c$newConv")
-                        target.value = flow.value.copy(conversationId = newConv, title = title)
+                        mutThread("c$newConv").value = flow.value.copy(conversationId = newConv, title = title)
                         flow.value = flow.value.copy(conversationId = newConv)
                         openThread(newConv, 0L, title, force = true)
                     } else if (newConv > 0L) {
@@ -326,9 +349,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 is CoreResult.Error -> flow.value = flow.value.copy(
                     sending = false,
-                    pending = flow.value.pending.map {
-                        if (it.localId == localId) it.copy(failed = true) else it
-                    }
+                    pending = flow.value.pending.map { if (it.localId == localId) it.copy(failed = true) else it }
                 )
             }
         }
@@ -342,6 +363,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         send(convId, teacherId, flow.value.title, p.text)
     }
 
+    @SuppressLint("EmptySuperCall")
     override fun onCleared() {
         scope.cancel()
         super.onCleared()

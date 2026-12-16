@@ -21,23 +21,16 @@ import androidx.core.content.edit
 import com.marinov.openfei.R
 import com.marinov.openfei.cache.CacheHelper
 import com.marinov.openfei.data.Nota
+import com.marinov.openfei.ui.chat.ChatAudio
+import com.marinov.openfei.ui.chat.ChatPresence
 import com.marinov.openfei.ui.main.MainActivity
-import androidx.core.net.toUri
 
-/**
- * Centraliza o envio de notificações de sync.
- * Chat: título = nome do professor (ou da conversa em grupo);
- * texto = conteúdo da mensagem; som = res/raw/new_message_notification.mp3.
- * Toque → abre DIRETO na conversa correspondente (deep link preservado).
- */
 object Notifications {
 
     private const val TAG = "Notifications"
     private const val CH_NOTAS = "notas_channel"
     private const val CH_BOLETOS = "boletos_channel"
     private const val CH_HORARIO = "calendar_update_channel"
-
-    /** v2: canais são imutáveis depois de criados; o legado é deletado. */
     private const val CH_CHAT = "moodle_chat_channel_v2"
     private const val CH_CHAT_LEGACY = "moodle_chat_channel"
 
@@ -56,9 +49,9 @@ object Notifications {
     private const val KEY_REMINDER_TRIGGER_AT = "reminder_trigger_at"
     private const val KEY_ABERTO_DATAS = "aberto_vencimentos"
 
-    /** res/raw/new_message_notification.mp3 */
-    private fun chatSoundUri(context: Context): Uri =
-        "android.resource://${context.packageName}/raw/new_message_notification".toUri()
+    private fun chatSoundUri(context: Context): Uri? =
+        ChatAudio.rawUri(context, "new_message_notification")
+            ?: ChatAudio.rawUri(context, "received_message")
 
     private fun chatNotificationId(conversationId: Long): Int =
         ID_CHAT_BASE + (conversationId % 100_000L).toInt()
@@ -69,7 +62,6 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(CH_NOTAS, context.getString(R.string.notif_canal_notas), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_BOLETOS, context.getString(R.string.notif_canal_boletos), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_HORARIO, context.getString(R.string.notif_canal_horario), NotificationManager.IMPORTANCE_DEFAULT))
-
         nm.deleteNotificationChannel(CH_CHAT_LEGACY)
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -77,7 +69,7 @@ object Notifications {
             .build()
         nm.createNotificationChannel(
             NotificationChannel(CH_CHAT, context.getString(R.string.notif_canal_chat), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(chatSoundUri(context), attrs)
+                chatSoundUri(context)?.let { setSound(it, attrs) }
             }
         )
     }
@@ -196,9 +188,7 @@ object Notifications {
         if (triggerAt <= System.currentTimeMillis()) {
             reminderPrefs(context).edit { remove(KEY_REMINDER_TRIGGER_AT) }
             repostBoletoAberto(context)
-        } else {
-            scheduleBoletoReminderAt(context, triggerAt)
-        }
+        } else scheduleBoletoReminderAt(context, triggerAt)
     }
 
     fun sendHorario(context: Context) {
@@ -216,42 +206,41 @@ object Notifications {
     }
 
     /**
-     * ★ Notificação de mensagem: título = nome do professor (ou grupo),
-     * texto = conteúdo. Toque abre DIRETO na conversa (ver chatPendingIntent).
+     * ★ Mensagem: título = professor, texto = conteúdo, canal exclusivo do
+     * professor (toque customizado). Se a conversa está aberta em primeiro
+     * plano, nada é postado — a tela já atualiza em tempo real.
      */
-    fun sendNewMessage(context: Context, conversationId: Long, title: String, preview: String) {
+    fun sendNewMessage(
+        context: Context,
+        conversationId: Long,
+        peerId: Long,
+        title: String,
+        preview: String
+    ) {
         if (!hasPermission(context) || conversationId <= 0L) return
+        if (ChatPresence.suppressNotification(conversationId, peerId)) return
+        val key = ChatAudio.toneKey(peerId, conversationId)
+        val channel = ChatAudio.channelId(context, key, title)
         val content = preview.trim().ifBlank { context.getString(R.string.chat_new_message) }
-        val notification = NotificationCompat.Builder(context, CH_CHAT)
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_new_message)
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setSound(chatSoundUri(context))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(chatPendingIntent(context, conversationId))
             .setAutoCancel(true)
-            .build()
-        notifySafely(context, chatNotificationId(conversationId), notification)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            ChatAudio.toneUri(context, key)?.let { builder.setSound(it) }
+        }
+        notifySafely(context, chatNotificationId(conversationId), builder.build())
     }
 
-    /** Remove a notificação de uma conversa (ao abrir/ler a thread). */
     fun cancelChatNotification(context: Context, conversationId: Long) {
         if (conversationId <= 0L) return
-        runCatching {
-            NotificationManagerCompat.from(context).cancel(chatNotificationId(conversationId))
-        }
+        runCatching { NotificationManagerCompat.from(context).cancel(chatNotificationId(conversationId)) }
     }
 
-    /**
-     * ★ Deep link da conversa.
-     * CLEAR_TOP + SINGLE_TOP + NEW_TASK (com launchMode="singleTop" na Main):
-     *  - app fechado  → onCreate normal, o link é consumido quando a UI fica pronta;
-     *  - app aberto   → a task é trazida à frente, telas acima da Main são fechadas
-     *    e a MESMA MainActivity recebe onNewIntent (estado preservado);
-     *  - já no chat   → a conversa abre no próprio host, sem recriar nada.
-     * Nunca usar CLEAR_TASK aqui: isso destruía a task e jogava o app na Home.
-     */
     private fun chatPendingIntent(context: Context, conversationId: Long): PendingIntent =
         PendingIntent.getActivity(
             context,

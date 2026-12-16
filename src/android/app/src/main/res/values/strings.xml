@@ -104,7 +104,6 @@
     <string name="sem_provas_esse_mes">Nenhuma prova/tarefa a ser mostrada nesse mês.</string>
     <string name="selecione_uma_prova">Selecione uma prova/tarefa.</string>
 
-    <!-- ★ Eventos ignorados -->
     <string name="menu_filtro_calendario_ignorados">Ignorados</string>
     <string name="evento_ignorar">Ignorar evento</string>
     <string name="evento_restaurar">Restaurar evento</string>
@@ -142,7 +141,6 @@
     <string name="update_erro_http">HTTP error: %1$s</string>
     <string name="update_erro_desconhecido">Erro desconhecido</string>
 
-    <!-- ==================== ATUALIZAÇÃO AUTOMÁTICA ==================== -->
     <string name="update_available_title">Atualização disponível</string>
     <string name="update_available_message">Deseja atualizar agora?</string>
 
@@ -172,6 +170,26 @@
     <string name="chat_search_hint">Buscar professor ou disciplina</string>
     <string name="chat_no_results">Nenhum resultado para a busca.</string>
     <string name="chat_participants">%1$d participantes</string>
+    <string name="chat_date_today">Hoje</string>
+    <string name="chat_date_yesterday">Ontem</string>
+    <string name="chat_more_options">Mais opções</string>
+    <string name="chat_unread_dot_desc">Há mensagens não lidas</string>
+    <string name="chat_export">Exportar conversa</string>
+    <string name="chat_export_generating">Gerando arquivo da conversa…</string>
+    <string name="chat_export_done">Conversa exportada em Downloads/OpenFEI/Conversas/</string>
+    <string name="chat_export_done_app">Conversa exportada na pasta do aplicativo</string>
+    <string name="chat_export_error">Não foi possível exportar a conversa.</string>
+    <string name="chat_export_empty">Não há mensagens para exportar.</string>
+    <string name="chat_export_share">Compartilhar conversa</string>
+    <string name="chat_export_header_title">Conversa: %1$s</string>
+    <string name="chat_export_header_date">Exportado em %1$s</string>
+    <string name="chat_tone_menu">Som de notificação</string>
+    <string name="chat_tone_title">Toque para %1$s</string>
+    <string name="chat_tone_default">Padrão do app</string>
+    <string name="chat_tone_silent">Sem som</string>
+    <string name="chat_tone_system">Escolher do sistema…</string>
+    <string name="chat_tone_saved">Toque atualizado</string>
+    <string name="chat_tone_channel_desc">Mensagens de %1$s</string>
 
     <!-- ==================== NOTIFICAÇÕES ==================== -->
     <string name="notif_canal_servico">Serviço em segundo plano</string>
@@ -188,13 +206,11 @@
     <string name="notif_notas_titulo">Novas notas disponíveis!</string>
     <string name="notif_notas_texto">Clique para ver detalhes</string>
 
-    <!-- ★ Notificações de boleto separadas por status -->
     <string name="notif_boleto_aberto_titulo">Boleto em aberto</string>
     <string name="notif_boleto_aberto_texto">Vencimento em %1$s. Clique aqui para mais informações</string>
     <string name="notif_boleto_pago_titulo">Boleto pago!</string>
     <string name="notif_boleto_pago_texto">Clique aqui para conferir</string>
 
-    <!-- ★ Lembrar mais tarde (snooze) — exclusivo do boleto EM ABERTO -->
     <string name="notif_boletos_lembrar_mais_tarde">Lembrar mais tarde</string>
     <string name="notif_boletos_lembrar_titulo">Lembrar boleto</string>
     <string name="notif_boletos_lembrar_texto">Em quanto tempo devo te lembrar?</string>
@@ -213,10 +229,8 @@
     <string name="notif_update_titulo">Atualização Disponível (v%1$s)</string>
     <string name="notif_update_texto">Clique aqui para baixar a nova versão do aplicativo.</string>
 
-    <!-- Mensagem de Offline / Sem Internet -->
     <string name="try_again">Recarregar</string>
 
-    <!-- Atalhos do Aplicativo (App Shortcuts) -->
     <string name="shortcut_notas_short">Notas</string>
     <string name="shortcut_notas_long">Ver Notas</string>
     <string name="shortcut_horarios_short">Horários</string>
@@ -259,14 +273,14 @@
     <string name="no_grades_home">Ainda não há notas para serem exibidas!</string>
     <string name="exibir_tarefas_e_provas_na_agenda_do_sistema">Exibir tarefas e provas na agenda do sistema</string>
 
-    <!-- ==================== SINCRONIZAÇÃO EM SEGUNDO PLANO ==================== -->
+    <!-- ==================== SINCRONIZAÇÃO ==================== -->
     <string name="frequencia_atualizacao">Frequência de atualização</string>
     <string name="sincronizar_apenas_redes_ilimitadas">Sincronizar apenas em redes ilimitadas</string>
     <string name="frequencia_1_hora">1 hora</string>
     <string name="frequencia_x_horas">%1$d horas</string>
     <string name="sync_session">Sincronização</string>
 
-    <!-- ==================== CORREÇÕES: TEXTOS QUE ESTAVAM HARDCODED ==================== -->
+    <!-- ==================== TEXTOS DIVERSOS ==================== -->
     <string name="settings_titulo">Configurações</string>
     <string name="settings_agenda_ativada">Eventos adicionados à agenda do sistema</string>
     <string name="settings_agenda_removida">Eventos removidos da agenda do sistema</string>
@@ -280,7 +294,7 @@
     <string name="login_conta_reconectar">Sua sessão expirou. Confirme sua senha para continuar.</string>
     <string name="materia_descricao_breve">Em breve será possível obter uma breve descrição da prova.</string>
 
-    <!-- ★ Exportar PDF das notas -->
+    <!-- ==================== PDF NOTAS ==================== -->
     <string name="notas_exportar_pdf">Exportar PDF</string>
     <string name="notas_pdf_gerando">Gerando PDF das notas…</string>
     <string name="notas_pdf_salvo">PDF salvo em Downloads/OpenFEI/Notas/</string>

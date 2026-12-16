@@ -90,6 +90,9 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+
+-keepclassmembers class **.R$raw { public static <fields>; }
+
 # ---------- OTIMIZAÇÃO DEX: remove Log.d/Log.v em release ----------
 # O app tem MUITOS logs de diagnóstico com strings longas. O R8 remove
 # as chamadas E as strings constantes concatenadas (grande redução de

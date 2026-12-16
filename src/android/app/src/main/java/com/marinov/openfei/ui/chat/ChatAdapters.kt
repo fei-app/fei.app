@@ -1,5 +1,7 @@
 package com.marinov.openfei.ui.chat
 
+import android.annotation.SuppressLint
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -28,15 +30,34 @@ private fun dp(view: View, value: Int): Int =
 
 internal fun formatChatTime(ts: Long): String {
     if (ts <= 0L) return ""
-    val now = Calendar.getInstance()
-    val then = Calendar.getInstance().apply { timeInMillis = ts * 1000 }
-    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-            now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    val pattern = if (sameDay) "HH:mm" else "dd/MM/yy"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ts * 1000))
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts * 1000))
 }
 
-private fun oval(view: View, color: Int): GradientDrawable =
+private fun dayKey(ts: Long): String {
+    val c = Calendar.getInstance().apply { timeInMillis = ts * 1000 }
+    return "${c.get(Calendar.YEAR)}-${c.get(Calendar.DAY_OF_YEAR)}"
+}
+
+/** Rótulo do separador de data, estilo WhatsApp. */
+internal fun chatDateLabel(view: View, ts: Long): String {
+    val then = Calendar.getInstance().apply { timeInMillis = ts * 1000 }
+    val hoje = Calendar.getInstance()
+    val ontem = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    fun same(a: Calendar, b: Calendar) =
+        a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+                a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+    return when {
+        same(then, hoje) -> view.context.getString(R.string.chat_date_today)
+        same(then, ontem) -> view.context.getString(R.string.chat_date_yesterday)
+        then.get(Calendar.YEAR) == hoje.get(Calendar.YEAR) ->
+            SimpleDateFormat("d 'de' MMMM", Locale.getDefault()).format(Date(ts * 1000))
+        else -> SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale.getDefault()).format(Date(ts * 1000))
+    }
+}
+
+internal fun chatDayKey(ts: Long) = dayKey(ts)
+
+private fun oval(color: Int): GradientDrawable =
     GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
 
 // ------------------------------------------------------------------ lista
@@ -48,6 +69,7 @@ class ConversationAdapter(
     private var items: List<CoreChatConversation> = emptyList()
     private var userId = 0L
 
+    @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<CoreChatConversation>, currentUserId: Long) {
         items = list.toList(); userId = currentUserId; notifyDataSetChanged()
     }
@@ -72,20 +94,19 @@ class ConversationAdapter(
             val last = item.messages.maxByOrNull { it.timeCreated }
             val unread = item.unreadCount > 0L
             title.text = name
-            title.setTypeface(null, if (unread) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            title.setTypeface(null, if (unread) Typeface.BOLD else Typeface.NORMAL)
             avatar.text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
             avatar.background = oval(
-                itemView,
                 MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorPrimaryContainer)
             )
             preview.text = ChatRepository.toPlainText(last?.text.orEmpty())
+                .replace("\n", " ")
                 .ifBlank { ctx.getString(R.string.chat_empty_message) }
-            preview.setTypeface(null, if (unread) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            time.text = formatChatTime(last?.timeCreated ?: 0L)
+            preview.setTypeface(null, if (unread) Typeface.BOLD else Typeface.NORMAL)
+            time.text = if (last != null) chatDateLabel(itemView, last.timeCreated) else ""
             badge.isVisible = unread
             badge.text = if (item.unreadCount > 99L) "99+" else item.unreadCount.toString()
             badge.background = oval(
-                itemView,
                 MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorPrimary)
             )
             card.strokeWidth = if (unread) dp(itemView, 1) else 0
@@ -103,6 +124,7 @@ class TeacherAdapter(
 
     private var items: List<CoreChatTeacher> = emptyList()
 
+    @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<CoreChatTeacher>) { items = list.toList(); notifyDataSetChanged() }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -120,7 +142,6 @@ class TeacherAdapter(
             name.text = item.fullName
             avatar.text = item.fullName.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
             avatar.background = oval(
-                itemView,
                 MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSecondaryContainer)
             )
             avatar.setTextColor(
@@ -136,6 +157,7 @@ class TeacherAdapter(
 // --------------------------------------------------------------- mensagens
 
 sealed class ChatRow {
+    data class Date(val key: String, val label: String) : ChatRow()
     object UnreadDivider : ChatRow()
     data class Message(
         val key: String,
@@ -160,35 +182,48 @@ class MessageAdapter(
         const val STATUS_FAILED = 4
         private const val TYPE_DIVIDER = 0
         private const val TYPE_MESSAGE = 1
+        private const val TYPE_DATE = 2
 
         private val DIFF = object : DiffUtil.ItemCallback<ChatRow>() {
-            override fun areItemsTheSame(a: ChatRow, b: ChatRow) = when {
-                a is ChatRow.UnreadDivider && b is ChatRow.UnreadDivider -> true
-                a is ChatRow.Message && b is ChatRow.Message -> a.key == b.key
+            override fun areItemsTheSame(a: ChatRow, b: ChatRow) = when (a) {
+                is ChatRow.UnreadDivider if b is ChatRow.UnreadDivider -> true
+                is ChatRow.Date if b is ChatRow.Date -> a.key == b.key
+                is ChatRow.Message if b is ChatRow.Message -> a.key == b.key
                 else -> false
             }
             override fun areContentsTheSame(a: ChatRow, b: ChatRow) = a == b
         }
     }
 
-    override fun getItemViewType(position: Int) =
-        if (getItem(position) is ChatRow.UnreadDivider) TYPE_DIVIDER else TYPE_MESSAGE
+    override fun getItemViewType(position: Int) = when (getItem(position)) {
+        is ChatRow.UnreadDivider -> TYPE_DIVIDER
+        is ChatRow.Date -> TYPE_DATE
+        is ChatRow.Message -> TYPE_MESSAGE
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
-        return if (viewType == TYPE_DIVIDER) {
-            DividerHolder(inflater.inflate(R.layout.item_chat_unread_divider, parent, false))
-        } else {
-            MessageHolder(inflater.inflate(R.layout.item_chat_message, parent, false))
+        return when (viewType) {
+            TYPE_DIVIDER -> DividerHolder(inflater.inflate(R.layout.item_chat_unread_divider, parent, false))
+            TYPE_DATE -> DateHolder(inflater.inflate(R.layout.item_chat_date_divider, parent, false))
+            else -> MessageHolder(inflater.inflate(R.layout.item_chat_message, parent, false))
         }
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        val row = getItem(position)
-        if (holder is MessageHolder && row is ChatRow.Message) holder.bind(row)
+        when (val row = getItem(position)) {
+            is ChatRow.Message -> (holder as? MessageHolder)?.bind(row)
+            is ChatRow.Date -> (holder as? DateHolder)?.bind(row)
+            else -> Unit
+        }
     }
 
     class DividerHolder(view: View) : RecyclerView.ViewHolder(view)
+
+    class DateHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val label: TextView = view.findViewById(R.id.txt_chat_date)
+        fun bind(row: ChatRow.Date) { label.text = row.label }
+    }
 
     inner class MessageHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val card: MaterialCardView = view.findViewById(R.id.msg_card)
@@ -197,6 +232,7 @@ class MessageAdapter(
         private val time: TextView = view.findViewById(R.id.msg_time)
         private val status: TextView = view.findViewById(R.id.msg_status)
 
+        @SuppressLint("SetTextI18n")
         fun bind(row: ChatRow.Message) {
             val ctx = itemView.context
             val own = row.own
@@ -215,13 +251,10 @@ class MessageAdapter(
                 .build()
 
             if (own) {
-                card.setCardBackgroundColor(
-                    MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary)
-                )
+                card.setCardBackgroundColor(MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary))
                 card.strokeWidth = 0
-                text.setTextColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnPrimary))
-                val meta = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnPrimary)
-                time.setTextColor(meta); status.setTextColor(meta)
+                val on = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnPrimary)
+                text.setTextColor(on); time.setTextColor(on); status.setTextColor(on)
                 time.alpha = 0.75f; status.alpha = 0.9f
             } else {
                 card.setCardBackgroundColor(
@@ -229,12 +262,10 @@ class MessageAdapter(
                 )
                 card.strokeColor = if (row.unread)
                     MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary)
-                else
-                    MaterialColors.getColor(card, com.google.android.material.R.attr.colorOutlineVariant)
+                else MaterialColors.getColor(card, com.google.android.material.R.attr.colorOutlineVariant)
                 card.strokeWidth = dp(itemView, if (row.unread) 2 else 1)
-                text.setTextColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurfaceVariant))
-                time.setTextColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurfaceVariant))
-                time.alpha = 0.8f
+                val on = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                text.setTextColor(on); time.setTextColor(on); time.alpha = 0.8f
             }
 
             sender.isVisible = !own && !row.sender.isNullOrBlank()
@@ -253,7 +284,6 @@ class MessageAdapter(
                 STATUS_FAILED -> {
                     status.isVisible = true
                     status.setText(R.string.chat_status_failed)
-                    // ★ colorError é attr do AppCompat (não existe no R do Material).
                     status.setTextColor(MaterialColors.getColor(card, androidx.appcompat.R.attr.colorError))
                     status.alpha = 1f
                 }
@@ -262,9 +292,7 @@ class MessageAdapter(
 
             val retryId = row.retryLocalId
             card.setOnClickListener(
-                if (row.status == STATUS_FAILED && retryId != null) {
-                    View.OnClickListener { onRetry(retryId) }
-                } else null
+                if (row.status == STATUS_FAILED && retryId != null) View.OnClickListener { onRetry(retryId) } else null
             )
         }
     }
