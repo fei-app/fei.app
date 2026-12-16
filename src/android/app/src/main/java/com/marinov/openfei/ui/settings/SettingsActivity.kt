@@ -147,7 +147,7 @@ class SettingsActivity : AppCompatActivity() {
         val controles = listOfNotNull(
             findViewById(R.id.btn_clear_data),
             findViewById(R.id.btn_clear_password),
-            findViewById(R.id.btn_gitlab),
+            findViewById(R.id.btn_github),
             findViewById(R.id.spinner_frequencia_moodle),
             findViewById(R.id.switch_somente_redes_ilimitadas),
             findViewById(R.id.switch_modo_responsavel),
@@ -200,8 +200,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupUI() {
-        findViewById<Button>(R.id.btn_gitlab).setOnClickListener {
-            openUrl("https://gitlab.com/fei.app/")
+        findViewById<Button>(R.id.btn_github).setOnClickListener {
+            openUrl("https://github.com/fei-app/fei.app")
         }
 
         findViewById<Button>(R.id.btn_check_update).setOnClickListener { checkUpdate() }

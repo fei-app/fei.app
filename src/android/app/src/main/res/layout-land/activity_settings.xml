@@ -406,7 +406,7 @@
                         android:padding="8dp">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_gitlab"
+                            android:id="@+id/btn_github"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -415,7 +415,7 @@
                             android:paddingHorizontal="16dp"
                             android:text="@string/gitlab_profile"
                             android:textAppearance="?attr/textAppearanceTitleMedium"
-                            app:icon="@drawable/ic_gitlab"
+                            app:icon="@drawable/ic_github"
                             app:iconTint="?attr/colorOnSurfaceVariant"
                             app:iconGravity="start"
                             app:iconPadding="8dp" />
