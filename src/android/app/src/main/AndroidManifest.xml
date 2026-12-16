@@ -56,9 +56,12 @@
             android:name="com.google.android.material.color.DYNAMIC_COLORS_ENABLED"
             android:value="true" />
 
+        <!-- ★ singleTop: toque em notificação/atalho com o app aberto entrega
+             onNewIntent (preserva estado) em vez de criar outra instância. -->
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.FEI"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden">
@@ -116,7 +119,5 @@
         <receiver
             android:name=".background.BoletoReminderReceiver"
             android:exported="false" />
-
     </application>
-
 </manifest>

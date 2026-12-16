@@ -17,22 +17,17 @@ object CacheHelper {
 
     private const val PREFS_NAME = "DadosFEI"
     private lateinit var appContext: Context
-
     val gson = Gson()
     val prefs: SharedPreferences by lazy { appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
-    fun init(context: Context) {
-        appContext = context.applicationContext
-    }
+    fun init(context: Context) { appContext = context.applicationContext }
 
-    // ===================== CHAVES =====================
     const val KEY_DISCIPLINAS = "disciplinas_cache"
     const val KEY_PERFIL = "perfil_cache"
     const val KEY_AULAS = "aulas_cache"
     const val KEY_PROVAS_FEI = "provas_fei_cache"
     const val KEY_EVENTOS_MOODLE = "eventos_moodle_cache"
     const val KEY_BOLETOS = "boletos_cache"
-
     const val KEY_LAST_UPDATE_DISCIPLINAS = "last_update_disciplinas"
     const val KEY_LAST_UPDATE_NOTAS = "last_update_notas"
     const val KEY_LAST_UPDATE_PERFIL = "last_update_perfil"
@@ -43,7 +38,6 @@ object CacheHelper {
     const val KEY_LAST_UPDATE_BOLETOS = "last_update_boletos"
     const val KEY_LAST_UPDATE_MEDIAS = "last_update_medias"
 
-    // ===================== DISCIPLINAS =====================
     fun saveDisciplinasCache(disciplinas: List<Disciplina>) {
         prefs.edit {
             putString(KEY_DISCIPLINAS, gson.toJson(disciplinas))
@@ -59,10 +53,8 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== NOTAS =====================
     fun saveNotasCache(notas: List<Nota>) {
-        val file = File(appContext.filesDir, "notas_cache.json")
-        file.writeText(gson.toJson(notas))
+        File(appContext.filesDir, "notas_cache.json").writeText(gson.toJson(notas))
         prefs.edit { putLong(KEY_LAST_UPDATE_NOTAS, System.currentTimeMillis()) }
     }
 
@@ -75,10 +67,8 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== MÉDIAS =====================
     fun saveMediasCache(medias: Map<String, String>) {
-        val file = File(appContext.filesDir, "medias_cache.json")
-        file.writeText(gson.toJson(medias))
+        File(appContext.filesDir, "medias_cache.json").writeText(gson.toJson(medias))
         prefs.edit { putLong(KEY_LAST_UPDATE_MEDIAS, System.currentTimeMillis()) }
     }
 
@@ -91,7 +81,6 @@ object CacheHelper {
         } catch (_: Exception) { emptyMap() }
     }
 
-    // ===================== PERFIL =====================
     fun savePerfilCache(perfil: Perfil) {
         prefs.edit {
             putString(KEY_PERFIL, gson.toJson(perfil))
@@ -104,7 +93,6 @@ object CacheHelper {
         return try { gson.fromJson(json, Perfil::class.java) } catch (_: Exception) { null }
     }
 
-    // ===================== AULAS =====================
     fun saveAulasCache(aulas: List<Aula>) {
         prefs.edit {
             putString(KEY_AULAS, gson.toJson(aulas))
@@ -120,7 +108,6 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== PROVAS FEI =====================
     fun saveProvasFEICache(provas: List<ProvaCalendario>) {
         prefs.edit {
             putString(KEY_PROVAS_FEI, gson.toJson(provas))
@@ -136,7 +123,6 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== EVENTOS MOODLE =====================
     fun saveEventosMoodleCache(eventos: List<ProvaCalendario>) {
         prefs.edit {
             putString(KEY_EVENTOS_MOODLE, gson.toJson(eventos))
@@ -152,7 +138,6 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== BOLETOS =====================
     fun saveBoletosCache(boletos: List<Boleto>) {
         prefs.edit {
             putString(KEY_BOLETOS, gson.toJson(boletos))
@@ -168,13 +153,7 @@ object CacheHelper {
         } catch (_: Exception) { emptyList() }
     }
 
-    // ===================== LIMPEZA =====================
-
-    /**
-     * ★ VIRADA DE ANO: limpa SOMENTE a agenda (provas FEI + eventos Moodle)
-     * e seus timestamps. Notas, aulas, boletos, perfil e disciplinas ficam.
-     * Chamado pelo AgendaYearReset.
-     */
+    /** ★ VIRADA DE ANO: limpa SOMENTE a agenda. */
     fun clearAgendaCache() {
         prefs.edit {
             remove(KEY_PROVAS_FEI)
@@ -185,37 +164,21 @@ object CacheHelper {
         }
     }
 
-    /**
-     * ★ BUGFIX: remove TODOS os caches (arquivos + SharedPreferences).
-     * ★ BUG 80: também apaga os baselines — sem isso, o próximo sync
-     * compararia dados novos com um cache que acabou de ser destruído.
-     */
+    /** Remove TODOS os caches + baselines + cache do chat. */
     fun clearAllCacheFiles() {
-        // Caches em arquivo
         listOf("notas_cache.json", "medias_cache.json").forEach { nome ->
             File(appContext.filesDir, nome).delete()
         }
-
-        // Caches em SharedPreferences + todos os timestamps
         prefs.edit {
-            remove(KEY_DISCIPLINAS)
-            remove(KEY_PERFIL)
-            remove(KEY_AULAS)
-            remove(KEY_PROVAS_FEI)
-            remove(KEY_EVENTOS_MOODLE)
-            remove(KEY_BOLETOS)
-            remove(KEY_LAST_UPDATE_DISCIPLINAS)
-            remove(KEY_LAST_UPDATE_NOTAS)
-            remove(KEY_LAST_UPDATE_PERFIL)
-            remove(KEY_LAST_UPDATE_AULAS)
-            remove(KEY_LAST_UPDATE_CALENDARIO_PROVAS)
-            remove(KEY_LAST_UPDATE_PROVAS_FEI)
-            remove(KEY_LAST_UPDATE_EVENTOS_MOODLE)
-            remove(KEY_LAST_UPDATE_BOLETOS)
+            remove(KEY_DISCIPLINAS); remove(KEY_PERFIL); remove(KEY_AULAS)
+            remove(KEY_PROVAS_FEI); remove(KEY_EVENTOS_MOODLE); remove(KEY_BOLETOS)
+            remove(KEY_LAST_UPDATE_DISCIPLINAS); remove(KEY_LAST_UPDATE_NOTAS)
+            remove(KEY_LAST_UPDATE_PERFIL); remove(KEY_LAST_UPDATE_AULAS)
+            remove(KEY_LAST_UPDATE_CALENDARIO_PROVAS); remove(KEY_LAST_UPDATE_PROVAS_FEI)
+            remove(KEY_LAST_UPDATE_EVENTOS_MOODLE); remove(KEY_LAST_UPDATE_BOLETOS)
             remove(KEY_LAST_UPDATE_MEDIAS)
         }
-
-        // ★ BUG 80: próxima sincronização volta a ser "primeira execução".
         runCatching { SyncBaseline.resetAll(appContext) }
+        runCatching { ChatCache.clear(appContext) }
     }
 }

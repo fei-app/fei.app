@@ -1,19 +1,13 @@
 package com.marinov.openfei.core
 
-data class CoreError(
-    val message: String,
-    val code: String
-)
+data class CoreError(val message: String, val code: String)
 
 sealed class CoreResult<out T> {
     data class Success<T>(val data: T) : CoreResult<T>()
     data class Error(val message: String, val code: String) : CoreResult<Nothing>()
 }
 
-data class CoreCookie(
-    val origin: String = "",
-    val cookieLine: String = ""
-)
+data class CoreCookie(val origin: String = "", val cookieLine: String = "")
 
 data class CoreLoginData(
     val success: Boolean = false,
@@ -30,10 +24,7 @@ data class CoreMoodleTokenData(
     val cookies: List<CoreCookie> = emptyList()
 )
 
-data class CoreDisciplina(
-    val codigo: String = "",
-    val nome: String = ""
-)
+data class CoreDisciplina(val codigo: String = "", val nome: String = "")
 
 data class CoreNota(
     val codigoDisciplina: String = "",
@@ -85,16 +76,9 @@ data class CoreBoleto(
     val tituloId: String = ""
 )
 
-data class CoreDownloadAnexoResult(
-    val path: String = "",
-    val size: Long = 0L,
-    val mimeType: String = ""
-)
+data class CoreDownloadAnexoResult(val path: String = "", val size: Long = 0L, val mimeType: String = "")
+data class CoreDownloadBoletoResult(val path: String = "", val size: Int = 0)
 
-data class CoreDownloadBoletoResult(
-    val path: String = "",
-    val size: Int = 0
-)
 data class CoreChatMember(
     val id: Long = 0L,
     val fullName: String = "",
@@ -105,7 +89,9 @@ data class CoreChatMessage(
     val id: Long = 0L,
     val userIdFrom: Long = 0L,
     val text: String = "",
-    val timeCreated: Long = 0L
+    val timeCreated: Long = 0L,
+    /** Unix ts em que a mensagem foi lida pelo destinatário; 0 = não lida/indisponível. */
+    val timeRead: Long = 0L
 )
 
 data class CoreChatConversation(
@@ -144,6 +130,4 @@ data class CoreChatOpenData(
     val messages: List<CoreChatMessage> = emptyList()
 )
 
-data class CoreChatSendResult(
-    val conversationId: Long = 0L
-)
+data class CoreChatSendResult(val conversationId: Long = 0L)

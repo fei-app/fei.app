@@ -72,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val KEY_CURRENT_FRAGMENT_ID = "current_fragment_id"
+        private const val KEY_PENDING_DEST = "pending_deep_link_dest"
+        private const val KEY_PENDING_CONV = "pending_deep_link_conv"
         private const val REQUEST_NOTIFICATION_PERMISSION = 101
         private const val UPDATE_PROMPT_PREFS = "update_prompt_prefs"
         private const val KEY_UPDATE_SKIP_COUNT = "update_skip_count"
@@ -103,6 +105,14 @@ class MainActivity : AppCompatActivity() {
     private val updateScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var hasCheckedUpdateOnOpen = false
 
+    /**
+     * ★ Deep link (notificação/atalho) capturado no onCreate/onNewIntent e
+     * consumido SOMENTE quando a UI está pronta. Sobrevive a recreate()
+     * (renovação de sessão) e a intent que chega antes do primeiro layout.
+     */
+    private var pendingDestination: String? = null
+    private var pendingConversationId = 0L
+
     private val isModoResponsavel: Boolean get() = AppMode.isResponsavelFinanceiro
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,9 +129,12 @@ class MainActivity : AppCompatActivity() {
         WebViewHelper.ensureWebView(applicationContext)
         SyncScheduler.scheduleAll(this)
 
-        // ★ Barras de sistema agora são resolvidas 100% via tema (values*/themes.xml).
-
         setContentView(R.layout.activity_main)
+
+        // ★ Captura o link ANTES de qualquer navegação (e restaura se houve recreate).
+        pendingDestination = savedInstanceState?.getString(KEY_PENDING_DEST)
+        pendingConversationId = savedInstanceState?.getLong(KEY_PENDING_CONV, 0L) ?: 0L
+        captureDeepLink(intent)
 
         if (savedInstanceState != null) {
             currentFragmentId = savedInstanceState.getInt(KEY_CURRENT_FRAGMENT_ID, View.NO_ID)
@@ -173,11 +186,50 @@ class MainActivity : AppCompatActivity() {
                 rootView.viewTreeObserver.removeOnGlobalLayoutListener(this)
                 isLayoutReady = true
                 configureNavigationForDevice()
-                if (savedInstanceState == null) handleIntent(intent)
+                // ★ O link tem prioridade e é consumido mesmo com savedInstanceState.
+                if (!consumePendingDeepLink() && savedInstanceState == null) {
+                    if (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) == null) {
+                        navigateToHome()
+                    }
+                }
             }
         })
 
-        if (savedInstanceState == null) { navigateToHome(); checkForUpdateOnOpen() }
+        // ★ Com link pendente NÃO montamos a Home na frente (evita flash e
+        //   evita que o check de sessão da Home roube a navegação).
+        if (savedInstanceState == null && pendingDestination == null) {
+            navigateToHome()
+            checkForUpdateOnOpen()
+        }
+    }
+
+    /** Extrai destination/conversation_id do intent e guarda como pendente. */
+    private fun captureDeepLink(intent: Intent?) {
+        val dest = intent?.getStringExtra("destination") ?: return
+        intent.removeExtra("destination")
+        val convId = intent.getLongExtra("conversation_id", 0L)
+        intent.removeExtra("conversation_id")
+        if (isModoResponsavel && dest != "boletos") return
+        pendingDestination = dest
+        pendingConversationId = convId
+    }
+
+    /** Navega para o link pendente. true = consumido. */
+    private fun consumePendingDeepLink(): Boolean {
+        val dest = pendingDestination ?: return false
+        val convId = pendingConversationId
+        pendingDestination = null
+        pendingConversationId = 0L
+        if (isFinishing || isDestroyed) return false
+        when (dest) {
+            "notas" -> openFragment(R.id.navigation_notas)
+            "horarios" -> openFragment(R.id.option_horarios_aula)
+            "provas" -> openFragment(R.id.option_calendario_provas)
+            "boletos" -> openFragment(R.id.option_boletos)
+            "chat" -> openChat(convId)
+            else -> return false
+        }
+        return true
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -203,19 +255,11 @@ class MainActivity : AppCompatActivity() {
         }.onFailure { Log.w(TAG, "Falha ao re-inflar fragmento na rotação", it) }
     }
 
-    /**
-     * ★ FIX: re-resolve o fragmento REALMENTE visível no FragmentManager.
-     * O currentFragment pode estar stale (ex.: MateriadeProva se fechou via
-     * popBackStack e a Main não foi avisada). Confiar nele fazia a rotação
-     * cair no ramo de "pop" e NÃO re-inflar o calendário já visível.
-     */
     private fun aoMudarModoLayout(tabletAgora: Boolean) {
         val real = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
             ?: currentFragment ?: return
         currentFragment = real
-
-        when (// Detalhe em tela cheia → volta ao calendário e re-infla no novo modo.
-            real) {
+        when (real) {
             is MateriadeProva -> if (tabletAgora) {
                 if (supportFragmentManager.backStackEntryCount > 0) {
                     supportFragmentManager.popBackStackImmediate()
@@ -232,7 +276,6 @@ class MainActivity : AppCompatActivity() {
             }
             is WebViewFragment -> Unit
             is BoletosFragment, is MoreFragment -> Unit
-            // Calendário visível: SEMPRE re-infla (portrait↔tablet/land).
             is CalendarioProvas -> {
                 currentFragmentId = R.id.option_calendario_provas
                 real.reinflandoPorRotacao = true
@@ -247,11 +290,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * ★ Fechamento do detalhe em tela cheia (chamado pelo MateriadeProva ao
-     * ignorar/restaurar). Pop SÍNCRONO + ressincroniza o estado da Main, para
-     * que a rotação seguinte encontre o CalendarioProvas como fragmento atual.
-     */
     fun fecharDetalheFullscreen() {
         if (isFinishing || isDestroyed) return
         if (supportFragmentManager.backStackEntryCount > 0) {
@@ -331,13 +369,20 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (isFinishing || isDestroyed || loginAttempted) return
         requestNotificationPermissionIfNeeded()
-        if (isLayoutReady) { configureNavigationForDevice(); invalidateOptionsMenu() }
+        if (isLayoutReady) {
+            configureNavigationForDevice()
+            invalidateOptionsMenu()
+            // Link que chegou antes do primeiro layout (ou após recreate).
+            consumePendingDeepLink()
+        }
         lifecycleScope.launch { checkConnectionAndSession() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
         outState.putInt(KEY_CURRENT_FRAGMENT_ID, currentFragmentId)
+        outState.putString(KEY_PENDING_DEST, pendingDestination)
+        outState.putLong(KEY_PENDING_CONV, pendingConversationId)
+        super.onSaveInstanceState(outState)
     }
 
     private fun isRefreshEnabled(): Boolean = when {
@@ -365,24 +410,8 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (isLayoutReady) handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        val destination = intent?.getStringExtra("destination")
-        if (destination == null) {
-            if (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) == null) navigateToHome()
-            return
-        }
-        intent.removeExtra("destination")
-        if (isModoResponsavel && destination != "boletos") return
-        when (destination) {
-            "notas" -> openFragment(R.id.navigation_notas)
-            "horarios" -> openFragment(R.id.option_horarios_aula)
-            "provas" -> openFragment(R.id.option_calendario_provas)
-            "boletos" -> openFragment(R.id.option_boletos)
-            "chat" -> openChat(intent.getLongExtra("conversation_id", 0L))
-        }
+        captureDeepLink(intent)
+        if (isLayoutReady) consumePendingDeepLink()
     }
 
     fun openFragment(fragmentId: Int) {
@@ -428,13 +457,11 @@ class MainActivity : AppCompatActivity() {
     private fun configureNavigationForDevice() {
         val isTablet = resources.getBoolean(R.bool.isTablet)
         lastTabletMode = isTablet
-
         if (isModoResponsavel) {
             navRailContainer.visibility = View.GONE
             bottomNavContainer.visibility = View.GONE
             return
         }
-
         if (isTablet) {
             bottomNavContainer.visibility = View.GONE
             navRailContainer.visibility = View.VISIBLE
@@ -447,12 +474,13 @@ class MainActivity : AppCompatActivity() {
             bottomNav.setOnItemSelectedListener { item ->
                 if (!isUpdatingSelection) openFragment(item.itemId); true
             }
-
             if (!isKeypadListenerAdded) {
                 val rootView: View = findViewById(R.id.main)
                 rootView.viewTreeObserver.addOnGlobalLayoutListener {
                     if (isModoResponsavel) return@addOnGlobalLayoutListener
                     if (resources.getBoolean(R.bool.isTablet)) return@addOnGlobalLayoutListener
+                    // No chat a barra é controlada pelo host: não mexer aqui.
+                    if (currentFragmentId == R.id.action_chat) return@addOnGlobalLayoutListener
                     val r = Rect()
                     rootView.getWindowVisibleDisplayFrame(r)
                     val screenHeight = rootView.rootView.height
@@ -492,9 +520,21 @@ class MainActivity : AppCompatActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
+    /**
+     * ★ Abre o chat. Com [conversationId] > 0 (notificação), abre DIRETO a thread.
+     * Se o chat já está na tela, delega ao host — sem recriar fragmento/ViewModel.
+     * A barra inferior NÃO é mostrada aqui: o host a mantém oculta.
+     */
     fun openChat(conversationId: Long = 0L) {
         if (isModoResponsavel || isFinishing || isDestroyed) return
         swipeRefreshLayout.isRefreshing = false
+
+        val existente = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? ChatFragment
+        if (existente != null && currentFragmentId == R.id.action_chat) {
+            if (conversationId > 0L) existente.abrirConversaDireta(conversationId)
+            return
+        }
+
         val fragment = ChatFragment.newInstance(conversationId)
         if (supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
@@ -505,7 +545,6 @@ class MainActivity : AppCompatActivity() {
             .replace(R.id.nav_host_fragment, fragment)
             .commit()
         updateRefreshLayoutState()
-        showBottomNavigation()
     }
 
     fun navigateToHome() {
@@ -540,10 +579,8 @@ class MainActivity : AppCompatActivity() {
             .setMessage(getString(R.string.update_available_message))
             .setCancelable(false)
             .setPositiveButton(getString(R.string.sim)) { _, _ -> showUpdateReleasePrompt(apkUrl, version, releaseNotes, forced) }
-
         if (forced) builder.setNegativeButton(getString(R.string.nao), null)
         else builder.setNegativeButton(getString(R.string.nao)) { _, _ -> registerUpdateSkip(version) }
-
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {
@@ -562,7 +599,6 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .setPositiveButton(getString(R.string.sim)) { _, _ -> updateDownloader.startDownload(apkUrl, forced) }
             .setNegativeButton(getString(R.string.nao), null)
-
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnShowListener {

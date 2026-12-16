@@ -1,204 +1,349 @@
 package com.marinov.openfei.ui.chat
 
-import android.content.Context
-import androidx.lifecycle.ViewModel
-import com.marinov.openfei.core.CoreChatData
-import com.marinov.openfei.core.CoreChatMessagesData
-import com.marinov.openfei.core.CoreChatOpenData
-import com.marinov.openfei.core.CoreChatSendResult
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import com.marinov.openfei.R
+import com.marinov.openfei.cache.ChatCache
+import com.marinov.openfei.core.CoreChatConversation
+import com.marinov.openfei.core.CoreChatMember
+import com.marinov.openfei.core.CoreChatMessage
 import com.marinov.openfei.core.CoreChatTeacher
 import com.marinov.openfei.core.CoreResult
 import com.marinov.openfei.data.ChatRepository
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Keeps chat data and in-flight Moodle requests outside the Fragment's view
- * lifecycle. The ViewModel survives configuration changes, so rotating the
- * device neither discards downloaded data nor starts duplicate requests.
+ * Estado único do chat: cache-first (disco → tela na hora) + refresh ao vivo.
+ * Sobrevive à rotação/recriação de view; requisições em voo são deduplicadas.
  */
-class ChatViewModel : ViewModel() {
-    private val requestsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
-    private var chatsCache: CoreChatData? = null
-    private var chatsRequest: Deferred<CoreResult<CoreChatData>>? = null
+    data class ListState(
+        val loading: Boolean = true,
+        val ready: Boolean = false,
+        val offline: Boolean = false,
+        val error: String? = null,
+        val userId: Long = 0L,
+        val conversations: List<CoreChatConversation> = emptyList()
+    )
 
-    private var teachersCache: List<CoreChatTeacher>? = null
-    private var teachersRequest: Deferred<CoreResult<List<CoreChatTeacher>>>? = null
+    data class TeachersState(
+        val loading: Boolean = true,
+        val ready: Boolean = false,
+        val error: String? = null,
+        val teachers: List<CoreChatTeacher> = emptyList()
+    )
 
-    private val messagesCache = mutableMapOf<Long, CoreChatMessagesData>()
-    private val messagesRequests = mutableMapOf<Long, Deferred<CoreResult<CoreChatMessagesData>>>()
+    data class PendingMessage(
+        val localId: Long, val text: String, val time: Long, val failed: Boolean = false
+    )
 
-    private val teacherChatsCache = mutableMapOf<Long, CoreChatOpenData>()
-    private val teacherChatsRequests = mutableMapOf<Long, Deferred<CoreResult<CoreChatOpenData>>>()
+    data class ThreadState(
+        val loading: Boolean = true,
+        val ready: Boolean = false,
+        val error: String? = null,
+        val conversationId: Long = 0L,
+        val title: String = "",
+        val subtitle: String = "",
+        val members: List<CoreChatMember> = emptyList(),
+        val messages: List<CoreChatMessage> = emptyList(),
+        val unreadIds: Set<Long> = emptySet(),
+        val pending: List<PendingMessage> = emptyList(),
+        val sending: Boolean = false
+    )
 
-    fun cachedChats(): CoreChatData? = chatsCache
-    fun cachedTeachers(): List<CoreChatTeacher>? = teachersCache
-    fun cachedMessages(conversationId: Long): CoreChatMessagesData? = messagesCache[conversationId]
+    private val ctx get() = getApplication<Application>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun cacheMessages(conversationId: Long, data: CoreChatMessagesData) {
-        if (conversationId > 0L) messagesCache[conversationId] = data
+    private val _list = MutableStateFlow(ListState())
+    val listState: StateFlow<ListState> = _list
+    private val _teachers = MutableStateFlow(TeachersState())
+    val teachersState: StateFlow<TeachersState> = _teachers
+    private val threads = mutableMapOf<String, MutableStateFlow<ThreadState>>()
+    private val drafts = mutableMapOf<String, String>()
+
+    private var listJob: Job? = null
+    private var teachersJob: Job? = null
+    private val threadJobs = mutableMapOf<String, Job>()
+    private var started = false
+
+    fun threadState(key: String): StateFlow<ThreadState> =
+        threads.getOrPut(key) { MutableStateFlow(ThreadState()) }
+
+    private fun mutThread(key: String) =
+        threads.getOrPut(key) { MutableStateFlow(ThreadState()) }
+
+    fun getDraft(key: String): String = drafts[key].orEmpty()
+    fun setDraft(key: String, text: String) { drafts[key] = text }
+
+    fun start() {
+        if (started) return
+        started = true
+        refreshList(force = false)
     }
 
-    fun cachedTeacherChat(teacherId: Long): CoreChatOpenData? = teacherChatsCache[teacherId]
+    // ---------------------------------------------------------------- lista
 
-    fun fetchChats(
-        context: Context,
-        forceRefresh: Boolean = false
-    ): Deferred<CoreResult<CoreChatData>> {
-        if (forceRefresh) {
-            chatsRequest?.cancel()
-            chatsRequest = null
-            chatsCache = null
-        }
-        chatsCache?.let { return CompletableDeferred(CoreResult.Success(it)) }
-        chatsRequest?.takeIf { it.isActive }?.let { return it }
-
-        val appContext = context.applicationContext
-        lateinit var request: Deferred<CoreResult<CoreChatData>>
-        request = requestsScope.async(start = CoroutineStart.LAZY) {
-            ChatRepository.fetchChats(appContext).also { result ->
-                if (result is CoreResult.Success) chatsCache = result.data
+    fun refreshList(force: Boolean) {
+        if (listJob?.isActive == true && !force) return
+        listJob = scope.launch {
+            val cached = withContext(Dispatchers.IO) { ChatCache.loadChats(ctx) }
+            if (cached != null && _list.value.conversations.isEmpty()) {
+                _list.value = _list.value.copy(
+                    userId = cached.userId, conversations = cached.conversations, ready = true
+                )
             }
-        }
-        chatsRequest = request
-        request.invokeOnCompletion {
-            if (chatsRequest === request) chatsRequest = null
-        }
-        request.start()
-        return request
-    }
-
-    fun fetchTeachers(
-        context: Context,
-        forceRefresh: Boolean = false
-    ): Deferred<CoreResult<List<CoreChatTeacher>>> {
-        if (forceRefresh) {
-            teachersRequest?.cancel()
-            teachersRequest = null
-            teachersCache = null
-        }
-        teachersCache?.let { return CompletableDeferred(CoreResult.Success(it)) }
-        teachersRequest?.takeIf { it.isActive }?.let { return it }
-
-        val appContext = context.applicationContext
-        lateinit var request: Deferred<CoreResult<List<CoreChatTeacher>>>
-        request = requestsScope.async(start = CoroutineStart.LAZY) {
-            ChatRepository.fetchTeachers(appContext).also { result ->
-                if (result is CoreResult.Success) teachersCache = result.data.toList()
-            }
-        }
-        teachersRequest = request
-        request.invokeOnCompletion {
-            if (teachersRequest === request) teachersRequest = null
-        }
-        request.start()
-        return request
-    }
-
-    fun fetchMessages(
-        context: Context,
-        conversationId: Long,
-        forceRefresh: Boolean = false
-    ): Deferred<CoreResult<CoreChatMessagesData>> {
-        if (forceRefresh) {
-            messagesRequests.remove(conversationId)?.cancel()
-            messagesCache.remove(conversationId)
-        }
-        messagesCache[conversationId]?.let {
-            return CompletableDeferred(CoreResult.Success(it))
-        }
-        messagesRequests[conversationId]?.takeIf { it.isActive }?.let { return it }
-
-        val appContext = context.applicationContext
-        lateinit var request: Deferred<CoreResult<CoreChatMessagesData>>
-        request = requestsScope.async(start = CoroutineStart.LAZY) {
-            ChatRepository.fetchMessages(appContext, conversationId).also { result ->
-                if (result is CoreResult.Success) messagesCache[conversationId] = result.data
-            }
-        }
-        messagesRequests[conversationId] = request
-        request.invokeOnCompletion {
-            if (messagesRequests[conversationId] === request) messagesRequests.remove(conversationId)
-        }
-        request.start()
-        return request
-    }
-
-    fun openTeacherChat(
-        context: Context,
-        teacherId: Long,
-        forceRefresh: Boolean = false
-    ): Deferred<CoreResult<CoreChatOpenData>> {
-        if (forceRefresh) {
-            teacherChatsRequests.remove(teacherId)?.cancel()
-            teacherChatsCache.remove(teacherId)
-        }
-        teacherChatsCache[teacherId]?.let {
-            return CompletableDeferred(CoreResult.Success(it))
-        }
-        teacherChatsRequests[teacherId]?.takeIf { it.isActive }?.let { return it }
-
-        val appContext = context.applicationContext
-        lateinit var request: Deferred<CoreResult<CoreChatOpenData>>
-        request = requestsScope.async(start = CoroutineStart.LAZY) {
-            ChatRepository.openChatWithTeacher(appContext, teacherId).also { result ->
-                if (result is CoreResult.Success) teacherChatsCache[teacherId] = result.data
-            }
-        }
-        teacherChatsRequests[teacherId] = request
-        request.invokeOnCompletion {
-            if (teacherChatsRequests[teacherId] === request) teacherChatsRequests.remove(teacherId)
-        }
-        request.start()
-        return request
-    }
-
-    fun sendMessage(
-        context: Context,
-        conversationId: Long,
-        recipientId: Long,
-        message: String
-    ): Deferred<CoreResult<CoreChatSendResult>> {
-        val appContext = context.applicationContext
-        return requestsScope.async {
-            ChatRepository.sendMessage(appContext, conversationId, recipientId, message).also { result ->
-                if (result is CoreResult.Success) {
-                    invalidateAfterSend(result.data.conversationId, recipientId)
+            _list.value = _list.value.copy(loading = true, error = null)
+            val result = runCatching {
+                withContext(Dispatchers.IO) { ChatRepository.fetchChats(ctx) }
+            }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
+            when (result) {
+                is CoreResult.Success -> {
+                    val sorted = result.data.conversations.sortedWith(
+                        compareByDescending<CoreChatConversation> {
+                            it.messages.maxOfOrNull(CoreChatMessage::timeCreated) ?: 0L
+                        }.thenBy { it.name.lowercase() }
+                    )
+                    withContext(Dispatchers.IO) { ChatCache.saveChats(ctx, result.data.userId, sorted) }
+                    _list.value = ListState(
+                        loading = false, ready = true, offline = false,
+                        userId = result.data.userId, conversations = sorted
+                    )
+                }
+                is CoreResult.Error -> {
+                    val hasData = _list.value.conversations.isNotEmpty()
+                    _list.value = _list.value.copy(
+                        loading = false, ready = true,
+                        offline = result.code == "NETWORK" || result.code == "LIB_UNAVAILABLE",
+                        error = if (hasData) null else result.message
+                    )
                 }
             }
         }
     }
 
-    fun markRead(context: Context, conversationId: Long) {
-        if (conversationId <= 0L) return
-        val appContext = context.applicationContext
-        requestsScope.launch { ChatRepository.markRead(appContext, conversationId) }
+    // ----------------------------------------------------------- professores
+
+    fun startTeachers() {
+        if (_teachers.value.ready || teachersJob?.isActive == true) return
+        refreshTeachers(force = false)
     }
 
-    fun invalidateAfterSend(conversationId: Long, recipientId: Long) {
-        chatsCache = null
-        chatsRequest?.cancel()
-        chatsRequest = null
-        if (conversationId > 0L) {
-            messagesCache.remove(conversationId)
-            messagesRequests.remove(conversationId)?.cancel()
+    fun refreshTeachers(force: Boolean) {
+        if (teachersJob?.isActive == true && !force) return
+        teachersJob = scope.launch {
+            if (!force) {
+                val cached = withContext(Dispatchers.IO) { ChatCache.loadTeachers(ctx) }
+                if (cached != null && _teachers.value.teachers.isEmpty()) {
+                    _teachers.value = TeachersState(loading = true, ready = true, teachers = cached)
+                }
+            }
+            _teachers.value = _teachers.value.copy(loading = true, error = null)
+            val result = runCatching {
+                withContext(Dispatchers.IO) { ChatRepository.fetchTeachers(ctx) }
+            }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
+            when (result) {
+                is CoreResult.Success -> {
+                    withContext(Dispatchers.IO) { ChatCache.saveTeachers(ctx, result.data) }
+                    _teachers.value = TeachersState(loading = false, ready = true, teachers = result.data)
+                }
+                is CoreResult.Error -> _teachers.value = _teachers.value.copy(
+                    loading = false, ready = true,
+                    error = if (_teachers.value.teachers.isEmpty()) result.message else null
+                )
+            }
         }
-        if (recipientId > 0L) {
-            teacherChatsCache.remove(recipientId)
-            teacherChatsRequests.remove(recipientId)?.cancel()
+    }
+
+    // -------------------------------------------------------------- conversa
+
+    fun openThread(convId: Long, teacherId: Long, title: String, force: Boolean) {
+        val key = if (convId > 0L) "c$convId" else "t$teacherId"
+        if (threadJobs[key]?.isActive == true && !force) return
+        val flow = mutThread(key)
+        threadJobs[key] = scope.launch {
+            if (convId > 0L && !force) {
+                val cached = withContext(Dispatchers.IO) { ChatCache.loadMessages(ctx, convId) }
+                if (cached != null && flow.value.messages.isEmpty()) {
+                    flow.value = flow.value.copy(
+                        ready = true, conversationId = convId,
+                        title = flow.value.title.ifBlank { title },
+                        members = cached.members, messages = cached.messages,
+                        subtitle = subtitleFor(cached.members)
+                    )
+                }
+            }
+            flow.value = flow.value.copy(loading = true, error = null, title = flow.value.title.ifBlank { title })
+            if (convId > 0L) fetchConversation(convId, title, flow)
+            else fetchTeacherChat(teacherId, title, flow)
         }
+    }
+
+    private suspend fun fetchConversation(
+        convId: Long, title: String, flow: MutableStateFlow<ThreadState>
+    ) {
+        val result = runCatching {
+            withContext(Dispatchers.IO) { ChatRepository.fetchMessages(ctx, convId) }
+        }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
+        when (result) {
+            is CoreResult.Success -> {
+                val data = result.data
+                val myId = _list.value.userId
+                val unread = computeUnread(data.messages, myId, unreadCountFor(convId))
+                withContext(Dispatchers.IO) { ChatCache.saveMessages(ctx, convId, data) }
+                flow.value = flow.value.copy(
+                    loading = false, ready = true, error = null, conversationId = convId,
+                    members = data.members, messages = data.messages,
+                    unreadIds = if (flow.value.messages.isEmpty()) unread else flow.value.unreadIds,
+                    title = flow.value.title.ifBlank {
+                        data.members.firstOrNull { it.id != myId }?.fullName.orEmpty()
+                    }.ifBlank { title },
+                    subtitle = subtitleFor(data.members)
+                )
+                if (unread.isNotEmpty()) markRead(convId)
+            }
+            is CoreResult.Error -> flow.value = flow.value.copy(
+                loading = false, ready = true,
+                error = if (flow.value.messages.isEmpty()) result.message else null
+            )
+        }
+    }
+
+    private suspend fun fetchTeacherChat(
+        teacherId: Long, title: String, flow: MutableStateFlow<ThreadState>
+    ) {
+        val result = runCatching {
+            withContext(Dispatchers.IO) { ChatRepository.openChatWithTeacher(ctx, teacherId) }
+        }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
+        when (result) {
+            is CoreResult.Success -> {
+                val data = result.data
+                if (data.conversationId > 0L) {
+                    withContext(Dispatchers.IO) {
+                        ChatCache.saveMessages(
+                            ctx, data.conversationId,
+                            com.marinov.openfei.core.CoreChatMessagesData(
+                                data.conversationId, data.members, data.messages
+                            )
+                        )
+                    }
+                    val target = mutThread("c${data.conversationId}")
+                    target.value = ThreadState(
+                        loading = false, ready = true, conversationId = data.conversationId,
+                        title = title, subtitle = subtitleFor(data.members),
+                        members = data.members, messages = data.messages
+                    )
+                    flow.value = flow.value.copy(loading = false, ready = true, conversationId = data.conversationId)
+                    markRead(data.conversationId)
+                } else {
+                    flow.value = flow.value.copy(
+                        loading = false, ready = true, title = title,
+                        subtitle = ctx.getString(R.string.chat_teacher_subtitle),
+                        members = emptyList(), messages = emptyList()
+                    )
+                }
+            }
+            is CoreResult.Error -> flow.value = flow.value.copy(
+                loading = false, ready = true, error = result.message
+            )
+        }
+    }
+
+    private fun unreadCountFor(convId: Long): Long =
+        _list.value.conversations.firstOrNull { it.id == convId }?.unreadCount ?: 0L
+
+    private fun computeUnread(
+        messages: List<CoreChatMessage>, myId: Long, unreadCount: Long
+    ): Set<Long> {
+        if (myId <= 0L) return emptySet()
+        val incoming = messages.filter { it.userIdFrom != myId }
+        val byFlag = incoming.filter { it.timeRead == 0L }.map { it.id }.toSet()
+        val anyRead = messages.any { it.timeRead > 0L }
+        return if (anyRead || unreadCount <= 0L) {
+            if (anyRead) byFlag else emptySet()
+        } else {
+            incoming.sortedBy { it.timeCreated }.takeLast(unreadCount.toInt()).map { it.id }.toSet()
+        }
+    }
+
+    private fun subtitleFor(members: List<CoreChatMember>): String = when {
+        members.size > 2 -> ctx.getString(R.string.chat_participants, members.size)
+        members.isNotEmpty() -> ctx.getString(R.string.chat_teacher_subtitle)
+        else -> ""
+    }
+
+    fun markRead(convId: Long) {
+        if (convId <= 0L) return
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { ChatRepository.markRead(ctx, convId) } }
+            val updated = _list.value.conversations.map {
+                if (it.id == convId) it.copy(unreadCount = 0L, isRead = true) else it
+            }
+            _list.value = _list.value.copy(conversations = updated)
+            withContext(Dispatchers.IO) { ChatCache.saveChats(ctx, _list.value.userId, updated) }
+        }
+    }
+
+    // ----------------------------------------------------------------- envio
+
+    fun send(convId: Long, teacherId: Long, title: String, text: String) {
+        val key = if (convId > 0L) "c$convId" else "t$teacherId"
+        val flow = mutThread(key)
+        if (flow.value.sending) return
+        val localId = System.nanoTime()
+        flow.value = flow.value.copy(
+            sending = true,
+            pending = flow.value.pending + PendingMessage(localId, text, System.currentTimeMillis() / 1000)
+        )
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { ChatRepository.sendMessage(ctx, convId, teacherId, text) }
+            }.getOrElse { CoreResult.Error(it.message ?: "Erro", "NATIVE") }
+            when (result) {
+                is CoreResult.Success -> {
+                    flow.value = flow.value.copy(
+                        sending = false,
+                        pending = flow.value.pending.filterNot { it.localId == localId }
+                    )
+                    val newConv = result.data.conversationId
+                    if (convId <= 0L && newConv > 0L) {
+                        val target = mutThread("c$newConv")
+                        target.value = flow.value.copy(conversationId = newConv, title = title)
+                        flow.value = flow.value.copy(conversationId = newConv)
+                        openThread(newConv, 0L, title, force = true)
+                    } else if (newConv > 0L) {
+                        openThread(newConv, 0L, title, force = true)
+                    }
+                    refreshList(force = true)
+                }
+                is CoreResult.Error -> flow.value = flow.value.copy(
+                    sending = false,
+                    pending = flow.value.pending.map {
+                        if (it.localId == localId) it.copy(failed = true) else it
+                    }
+                )
+            }
+        }
+    }
+
+    fun retry(convId: Long, teacherId: Long, localId: Long) {
+        val key = if (convId > 0L) "c$convId" else "t$teacherId"
+        val flow = mutThread(key)
+        val p = flow.value.pending.firstOrNull { it.localId == localId && it.failed } ?: return
+        flow.value = flow.value.copy(pending = flow.value.pending.filterNot { it.localId == localId })
+        send(convId, teacherId, flow.value.title, p.text)
     }
 
     override fun onCleared() {
-        requestsScope.cancel()
+        scope.cancel()
         super.onCleared()
     }
 }
