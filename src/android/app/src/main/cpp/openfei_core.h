@@ -32,6 +32,13 @@ char* openfei_download_boleto(
 
 /* ---------------- Moodle ---------------- */
 char* openfei_fetch_eventos_moodle(const char* user, const char* pass);
+char* openfei_fetch_chats(const char* user, const char* pass);
+char* openfei_fetch_chat_messages(const char* user, const char* pass, const char* conversation_id);
+char* openfei_fetch_chat_teachers(const char* user, const char* pass);
+char* openfei_open_chat_with_user(const char* user, const char* pass, const char* recipient_id);
+char* openfei_send_chat_message(const char* user, const char* pass, const char* conversation_id,
+                                const char* recipient_id, const char* message);
+char* openfei_mark_chat_read(const char* user, const char* pass, const char* conversation_id);
 
 char* openfei_download_anexo_moodle(
         const char* user,

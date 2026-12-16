@@ -19,6 +19,7 @@ import com.marinov.openfei.cache.SyncBaseline
 import com.marinov.openfei.data.AgendaYearReset
 import com.marinov.openfei.data.BoletosRepository
 import com.marinov.openfei.data.CalendarioRepository
+import com.marinov.openfei.data.ChatRepository
 import com.marinov.openfei.data.DataInitializer
 import com.marinov.openfei.data.HorariosRepository
 import com.marinov.openfei.data.NotasRepository
@@ -195,6 +196,7 @@ class PeriodicSyncWorker(
     private suspend fun runMoodleSync(isResponsavel: Boolean) {
         if (isResponsavel) return
         val eventosOk = runEventosMoodle()
+        runChatSync()
         syncSystemCalendar(fonteAtualizadaOk = eventosOk)
     }
 
@@ -206,6 +208,7 @@ class PeriodicSyncWorker(
             runHorario()
             provasOk = runProvasFei()
             eventosOk = runEventosMoodle()
+            runChatSync()
         }
         runBoletos()
         if (!isResponsavel) syncSystemCalendar(fonteAtualizadaOk = provasOk && eventosOk)
@@ -293,6 +296,16 @@ class PeriodicSyncWorker(
         } catch (e: Exception) {
             Log.e(TAG, "Erro em runEventosMoodle", e)
             false
+        }
+    }
+
+    private suspend fun runChatSync() {
+        try {
+            ChatRepository.syncNotifications(applicationContext)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Erro em runChatSync", e)
         }
     }
 

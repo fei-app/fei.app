@@ -39,6 +39,14 @@ object OpenFeiCore {
     private external fun nativeFetchBoletos(): String
     private external fun nativeDownloadBoleto(tituloId: String, vencimento: String, outDir: String): String
     private external fun nativeFetchEventosMoodle(user: String, pass: String): String
+    private external fun nativeFetchChats(user: String, pass: String): String
+    private external fun nativeFetchChatMessages(user: String, pass: String, conversationId: String): String
+    private external fun nativeFetchChatTeachers(user: String, pass: String): String
+    private external fun nativeOpenChatWithUser(user: String, pass: String, recipientId: String): String
+    private external fun nativeSendChatMessage(
+        user: String, pass: String, conversationId: String, recipientId: String, message: String
+    ): String
+    private external fun nativeMarkChatRead(user: String, pass: String, conversationId: String): String
     private external fun nativeDownloadAnexoMoodle(
         user: String, pass: String, url: String, nome: String, outDir: String
     ): String
@@ -175,6 +183,35 @@ object OpenFeiCore {
 
     fun fetchEventosMoodle(user: String, pass: String): CoreResult<List<CoreProvaCalendario>> =
         guarded { parseList(nativeFetchEventosMoodle(user, pass)) }
+
+    fun fetchChats(user: String, pass: String): CoreResult<CoreChatData> =
+        guarded { parseObject(nativeFetchChats(user, pass)) }
+
+    fun fetchChatMessages(
+        user: String, pass: String, conversationId: Long
+    ): CoreResult<CoreChatMessagesData> =
+        guarded { parseObject(nativeFetchChatMessages(user, pass, conversationId.toString())) }
+
+    fun fetchChatTeachers(user: String, pass: String): CoreResult<List<CoreChatTeacher>> =
+        guarded { parseList(nativeFetchChatTeachers(user, pass)) }
+
+    fun openChatWithUser(
+        user: String, pass: String, recipientId: Long
+    ): CoreResult<CoreChatOpenData> =
+        guarded { parseObject(nativeOpenChatWithUser(user, pass, recipientId.toString())) }
+
+    fun sendChatMessage(
+        user: String, pass: String, conversationId: Long, recipientId: Long, message: String
+    ): CoreResult<CoreChatSendResult> = guarded {
+        parseObject(
+            nativeSendChatMessage(
+                user, pass, conversationId.toString(), recipientId.toString(), message
+            )
+        )
+    }
+
+    fun markChatRead(user: String, pass: String, conversationId: Long): CoreResult<Boolean> =
+        guarded { parseObject(nativeMarkChatRead(user, pass, conversationId.toString())) }
 
     fun downloadAnexoMoodle(
         user: String,

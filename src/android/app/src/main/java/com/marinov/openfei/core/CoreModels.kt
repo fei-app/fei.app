@@ -95,3 +95,55 @@ data class CoreDownloadBoletoResult(
     val path: String = "",
     val size: Int = 0
 )
+data class CoreChatMember(
+    val id: Long = 0L,
+    val fullName: String = "",
+    val profileImageUrl: String = ""
+)
+
+data class CoreChatMessage(
+    val id: Long = 0L,
+    val userIdFrom: Long = 0L,
+    val text: String = "",
+    val timeCreated: Long = 0L
+)
+
+data class CoreChatConversation(
+    val id: Long = 0L,
+    val name: String = "",
+    val conversationType: Long = 0L,
+    val memberCount: Long = 0L,
+    val isRead: Boolean = true,
+    val unreadCount: Long = 0L,
+    val members: List<CoreChatMember> = emptyList(),
+    val messages: List<CoreChatMessage> = emptyList()
+)
+
+data class CoreChatData(
+    val userId: Long = 0L,
+    val conversations: List<CoreChatConversation> = emptyList()
+)
+
+data class CoreChatMessagesData(
+    val conversationId: Long = 0L,
+    val members: List<CoreChatMember> = emptyList(),
+    val messages: List<CoreChatMessage> = emptyList()
+)
+
+data class CoreChatTeacher(
+    val id: Long = 0L,
+    val fullName: String = "",
+    val email: String = "",
+    val profileImageUrl: String = "",
+    val courses: List<String> = emptyList()
+)
+
+data class CoreChatOpenData(
+    val conversationId: Long = 0L,
+    val members: List<CoreChatMember> = emptyList(),
+    val messages: List<CoreChatMessage> = emptyList()
+)
+
+data class CoreChatSendResult(
+    val conversationId: Long = 0L
+)

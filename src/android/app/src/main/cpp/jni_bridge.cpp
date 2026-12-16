@@ -35,6 +35,43 @@ static jstring call_rust_two_args(
     return result;
 }
 
+
+static jstring call_rust_three_args(
+        JNIEnv* env,
+        jstring a,
+        jstring b,
+        jstring c,
+        char* (*fn)(const char*, const char*, const char*)
+) {
+    std::string arg1 = jstring_to_string(env, a);
+    std::string arg2 = jstring_to_string(env, b);
+    std::string arg3 = jstring_to_string(env, c);
+    char* raw = fn(arg1.c_str(), arg2.c_str(), arg3.c_str());
+    jstring result = char_to_jstring(env, raw);
+    openfei_free_string(raw);
+    return result;
+}
+
+static jstring call_rust_five_args(
+        JNIEnv* env,
+        jstring a,
+        jstring b,
+        jstring c,
+        jstring d,
+        jstring e,
+        char* (*fn)(const char*, const char*, const char*, const char*, const char*)
+) {
+    std::string arg1 = jstring_to_string(env, a);
+    std::string arg2 = jstring_to_string(env, b);
+    std::string arg3 = jstring_to_string(env, c);
+    std::string arg4 = jstring_to_string(env, d);
+    std::string arg5 = jstring_to_string(env, e);
+    char* raw = fn(arg1.c_str(), arg2.c_str(), arg3.c_str(), arg4.c_str(), arg5.c_str());
+    jstring result = char_to_jstring(env, raw);
+    openfei_free_string(raw);
+    return result;
+}
+
 // ---------------------------------------------------------------------
 // Rede / login
 // ---------------------------------------------------------------------
@@ -119,6 +156,51 @@ Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchEventosMoodle(
         JNIEnv* env, jobject, jstring user, jstring pass
 ) {
     return call_rust_two_args(env, user, pass, openfei_fetch_eventos_moodle);
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchChats(
+        JNIEnv* env, jobject, jstring user, jstring pass
+) {
+    return call_rust_two_args(env, user, pass, openfei_fetch_chats);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchChatMessages(
+        JNIEnv* env, jobject, jstring user, jstring pass, jstring conversationId
+) {
+    return call_rust_three_args(env, user, pass, conversationId, openfei_fetch_chat_messages);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeFetchChatTeachers(
+        JNIEnv* env, jobject, jstring user, jstring pass
+) {
+    return call_rust_two_args(env, user, pass, openfei_fetch_chat_teachers);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeOpenChatWithUser(
+        JNIEnv* env, jobject, jstring user, jstring pass, jstring recipientId
+) {
+    return call_rust_three_args(env, user, pass, recipientId, openfei_open_chat_with_user);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeSendChatMessage(
+        JNIEnv* env, jobject, jstring user, jstring pass, jstring conversationId,
+        jstring recipientId, jstring message
+) {
+    return call_rust_five_args(env, user, pass, conversationId, recipientId, message,
+                               openfei_send_chat_message);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_marinov_openfei_core_OpenFeiCore_nativeMarkChatRead(
+        JNIEnv* env, jobject, jstring user, jstring pass, jstring conversationId
+) {
+    return call_rust_three_args(env, user, pass, conversationId, openfei_mark_chat_read);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -236,6 +236,91 @@ pub extern "C" fn openfei_fetch_eventos_moodle(
     }
 }
 
+
+#[no_mangle]
+pub extern "C" fn openfei_fetch_chats(user: *const c_char, pass: *const c_char) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    match moodle::fetch_chats(&user, &pass) {
+        Ok(data) => into_raw_json(ok_json(data)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn openfei_fetch_chat_messages(
+    user: *const c_char,
+    pass: *const c_char,
+    conversation_id: *const c_char,
+) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    let conversation_id = unsafe { ptr_to_string(conversation_id) }.parse::<i64>().unwrap_or(0);
+    match moodle::fetch_chat_messages(&user, &pass, conversation_id) {
+        Ok(data) => into_raw_json(ok_json(data)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn openfei_fetch_chat_teachers(user: *const c_char, pass: *const c_char) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    match moodle::fetch_chat_teachers(&user, &pass) {
+        Ok(data) => into_raw_json(ok_json(data)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn openfei_open_chat_with_user(
+    user: *const c_char,
+    pass: *const c_char,
+    recipient_id: *const c_char,
+) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    let recipient_id = unsafe { ptr_to_string(recipient_id) }.parse::<i64>().unwrap_or(0);
+    match moodle::open_chat_with_user(&user, &pass, recipient_id) {
+        Ok(data) => into_raw_json(ok_json(data)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn openfei_send_chat_message(
+    user: *const c_char,
+    pass: *const c_char,
+    conversation_id: *const c_char,
+    recipient_id: *const c_char,
+    message: *const c_char,
+) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    let conversation_id = unsafe { ptr_to_string(conversation_id) }.parse::<i64>().unwrap_or(0);
+    let recipient_id = unsafe { ptr_to_string(recipient_id) }.parse::<i64>().unwrap_or(0);
+    let message = unsafe { ptr_to_string(message) };
+    match moodle::send_chat_message(&user, &pass, conversation_id, recipient_id, &message) {
+        Ok(data) => into_raw_json(ok_json(data)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn openfei_mark_chat_read(
+    user: *const c_char,
+    pass: *const c_char,
+    conversation_id: *const c_char,
+) -> *mut c_char {
+    let user = unsafe { ptr_to_string(user) };
+    let pass = unsafe { ptr_to_string(pass) };
+    let conversation_id = unsafe { ptr_to_string(conversation_id) }.parse::<i64>().unwrap_or(0);
+    match moodle::mark_chat_read(&user, &pass, conversation_id) {
+        Ok(()) => into_raw_json(ok_json(true)),
+        Err(e) => into_raw_json(error_json(e)),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn openfei_download_anexo_moodle(
     user: *const c_char,

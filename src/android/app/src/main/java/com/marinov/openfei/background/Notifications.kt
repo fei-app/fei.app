@@ -40,11 +40,13 @@ object Notifications {
     private const val CH_NOTAS = "notas_channel"
     private const val CH_BOLETOS = "boletos_channel"
     private const val CH_HORARIO = "calendar_update_channel"
+    private const val CH_CHAT = "moodle_chat_channel"
 
     private const val ID_NOTAS = 4001
     private const val ID_BOLETOS_ABERTO = 3001
     private const val ID_BOLETOS_PAGO = 3002
     private const val ID_HORARIO = 2001
+    private const val ID_CHAT_BASE = 5000
 
     // ★ Request codes exclusivos dos lembretes de boleto
     private const val REQ_BOLETO_OPCOES = 3100
@@ -82,6 +84,13 @@ object Notifications {
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CH_CHAT,
+                context.getString(R.string.notif_canal_chat),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
     }
 
     fun sendNotas(context: Context, notasAlteradas: List<Nota>) {
@@ -93,7 +102,7 @@ object Notifications {
         }.trim()
         val pi = mainPendingIntent(context, 0, "notas")
         val notif = NotificationCompat.Builder(context, CH_NOTAS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_new_grades)
             .setContentTitle(context.getString(R.string.notif_notas_titulo))
             .setContentText(context.getString(R.string.notif_notas_texto))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -154,7 +163,7 @@ object Notifications {
 
         val texto = context.getString(R.string.notif_boleto_aberto_texto, datas)
         val notif = NotificationCompat.Builder(context, CH_BOLETOS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_bill)
             .setContentTitle(context.getString(R.string.notif_boleto_aberto_titulo))
             .setContentText(texto)
             .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
@@ -179,7 +188,7 @@ object Notifications {
     fun sendBoletoPago(context: Context) {
         if (!hasPermission(context)) return
         val notif = NotificationCompat.Builder(context, CH_BOLETOS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_bill)
             .setContentTitle(context.getString(R.string.notif_boleto_pago_titulo))
             .setContentText(context.getString(R.string.notif_boleto_pago_texto))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -240,7 +249,7 @@ object Notifications {
         }
 
         val notif = NotificationCompat.Builder(context, CH_BOLETOS)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_bill)
             .setContentTitle(context.getString(R.string.notif_boletos_lembrar_titulo))
             .setContentText(context.getString(R.string.notif_boletos_lembrar_texto))
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -290,7 +299,7 @@ object Notifications {
         if (!hasPermission(context)) return
         val pi = mainPendingIntent(context, 200, "horarios")
         val notif = NotificationCompat.Builder(context, CH_HORARIO)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_new_schedule)
             .setContentTitle(context.getString(R.string.notif_horario_titulo))
             .setContentText(context.getString(R.string.notif_horario_texto))
             .setStyle(
@@ -303,6 +312,44 @@ object Notifications {
             .build()
         notifySafely(context, ID_HORARIO, notif)
     }
+
+    /** Notificação para uma mensagem recebida no Moodle. */
+    fun sendNewMessage(
+        context: Context,
+        conversationId: Long,
+        title: String,
+        sender: String,
+        preview: String
+    ) {
+        if (!hasPermission(context) || conversationId <= 0L) return
+        val content = preview.trim().ifBlank { context.getString(R.string.chat_new_message) }
+        val notification = NotificationCompat.Builder(context, CH_CHAT)
+            .setSmallIcon(R.drawable.ic_new_message)
+            .setContentTitle(context.getString(R.string.notif_chat_titulo, title))
+            .setContentText(context.getString(R.string.notif_chat_texto, sender, content))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(context.getString(R.string.notif_chat_texto, sender, content))
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(chatPendingIntent(context, conversationId))
+            .setAutoCancel(true)
+            .build()
+        val notificationId = ID_CHAT_BASE + (conversationId % 100_000L).toInt()
+        notifySafely(context, notificationId, notification)
+    }
+
+    private fun chatPendingIntent(context: Context, conversationId: Long): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            ID_CHAT_BASE + (conversationId % 100_000L).toInt(),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                putExtra("destination", "chat")
+                putExtra("conversation_id", conversationId)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
     // ------------------------------------------------------------------
     // Alarme do lembrete de boleto

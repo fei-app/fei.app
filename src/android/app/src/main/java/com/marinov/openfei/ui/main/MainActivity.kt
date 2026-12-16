@@ -42,6 +42,7 @@ import com.marinov.openfei.login.SessionManager
 import com.marinov.openfei.login.SessionResult
 import com.marinov.openfei.network.NetworkChecker
 import com.marinov.openfei.ui.boletos.BoletosFragment
+import com.marinov.openfei.ui.chat.ChatFragment
 import com.marinov.openfei.ui.home.HomeFragment
 import com.marinov.openfei.ui.horarios.HorariosAula
 import com.marinov.openfei.ui.login.LoginActivity
@@ -81,7 +82,7 @@ class MainActivity : AppCompatActivity() {
         private var loginAttempted = false
 
         private val REFRESHABLE_FRAGMENTS = setOf(
-            R.id.navigation_notas, R.id.action_profile, R.id.option_boletos
+            R.id.navigation_notas, R.id.action_profile, R.id.option_boletos, R.id.action_chat
         )
     }
 
@@ -380,6 +381,7 @@ class MainActivity : AppCompatActivity() {
             "horarios" -> openFragment(R.id.option_horarios_aula)
             "provas" -> openFragment(R.id.option_calendario_provas)
             "boletos" -> openFragment(R.id.option_boletos)
+            "chat" -> openChat(intent.getLongExtra("conversation_id", 0L))
         }
     }
 
@@ -395,6 +397,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_profile -> ProfileFragment()
             R.id.navigation_more -> MoreFragment()
             R.id.option_boletos -> BoletosFragment()
+            R.id.action_chat -> ChatFragment.newInstance()
             else -> return
         }
         if (supportFragmentManager.backStackEntryCount > 0) {
@@ -409,7 +412,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateMenuSelection(fragmentId: Int) {
-        if (isUpdatingSelection || isModoResponsavel) return
+        if (isUpdatingSelection || isModoResponsavel || fragmentId == R.id.action_chat) return
         isUpdatingSelection = true
         runOnUiThread {
             try {
@@ -477,13 +480,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.top_app_bar_menu, menu); return true
+        menuInflater.inflate(R.menu.top_app_bar_menu, menu)
+        menu.findItem(R.id.action_chat)?.isVisible = !isModoResponsavel
+        return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         R.id.action_settings -> { startActivity(Intent(this, SettingsActivity::class.java)); true }
         R.id.action_profile -> { openFragment(R.id.action_profile); true }
+        R.id.action_chat -> { openChat(); true }
         else -> super.onOptionsItemSelected(item)
+    }
+
+    fun openChat(conversationId: Long = 0L) {
+        if (isModoResponsavel || isFinishing || isDestroyed) return
+        swipeRefreshLayout.isRefreshing = false
+        val fragment = ChatFragment.newInstance(conversationId)
+        if (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        }
+        currentFragment = fragment
+        currentFragmentId = R.id.action_chat
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.nav_host_fragment, fragment)
+            .commit()
+        updateRefreshLayoutState()
+        showBottomNavigation()
     }
 
     fun navigateToHome() {
