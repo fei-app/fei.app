@@ -230,24 +230,75 @@ class ChatFragment : Fragment(), MainActivity.RefreshableFragment {
 
     private fun render() {
         val fm = childFragmentManager
-        fm.fragments.toList().forEach {
-            fm.beginTransaction().remove(it).commitNowAllowingStateLoss()
-        }
+        val d = detail
+
         if (split) {
-            fm.beginTransaction().replace(R.id.chat_list_container, ChatListFragment(), TAG_LIST).commit()
-            val d = detail
-            if (d == null) emptyPanel?.visibility = View.VISIBLE
-            else {
-                emptyPanel?.visibility = View.GONE
-                fm.beginTransaction().replace(R.id.chat_right_container, createDetail(d), TAG_DETAIL).commit()
+            // No layout dividido, a lista é permanente: trocar de conversa deve
+            // atualizar apenas o painel da direita, preservando RecyclerView,
+            // posição de rolagem e estado visual da coluna esquerda.
+            val listFragment = fm.findFragmentByTag(TAG_LIST)
+            val detailFragment = fm.findFragmentByTag(TAG_DETAIL)
+            val transaction = fm.beginTransaction().setReorderingAllowed(true)
+            var changed = false
+            var removedDetailFromList = false
+
+            // Ao voltar do modo retrato, o detalhe pode ter sido restaurado no
+            // antigo chat_list_container. Libere esse contêiner antes de inserir
+            // a lista e mova o detalhe para o painel correto, se necessário.
+            if (listFragment == null || listFragment.id != R.id.chat_list_container) {
+                if (listFragment != null) {
+                    transaction.remove(listFragment)
+                    changed = true
+                }
+                if (detailFragment?.id == R.id.chat_list_container) {
+                    transaction.remove(detailFragment)
+                    changed = true
+                    removedDetailFromList = true
+                }
+                transaction.add(R.id.chat_list_container, ChatListFragment(), TAG_LIST)
+                changed = true
             }
+
+            if (d == null) {
+                if (detailFragment != null && !removedDetailFromList) {
+                    transaction.remove(detailFragment)
+                    changed = true
+                }
+                emptyPanel?.visibility = View.VISIBLE
+            } else {
+                emptyPanel?.visibility = View.GONE
+                if (removedDetailFromList || detailFragment == null ||
+                    detailFragment.id != R.id.chat_right_container
+                ) {
+                    // Se veio de retrato, o fragmento antigo já foi removido;
+                    // em outros casos, retire-o antes de adicioná-lo à direita.
+                    if (detailFragment != null && !removedDetailFromList) {
+                        transaction.remove(detailFragment)
+                        changed = true
+                    }
+                    transaction.add(R.id.chat_right_container, createDetail(d), TAG_DETAIL)
+                    changed = true
+                } else {
+                    // A seleção mudou: substitua somente o detalhe. A lista não
+                    // participa desta transação e permanece anexada à tela.
+                    transaction.replace(R.id.chat_right_container, createDetail(d), TAG_DETAIL)
+                    changed = true
+                }
+            }
+
+            if (changed) transaction.commit()
         } else {
-            val d = detail
+            // Em tela estreita há apenas um painel; nele a lista e o detalhe são
+            // telas mutuamente exclusivas, então a substituição continua sendo total.
+            fm.fragments.toList().forEach {
+                fm.beginTransaction().remove(it).commitNowAllowingStateLoss()
+            }
             val frag = if (d == null) ChatListFragment() else createDetail(d)
             val tag = if (d == null) TAG_LIST else TAG_DETAIL
             fm.beginTransaction().replace(R.id.chat_list_container, frag, tag).commit()
         }
-        (activity as? MainActivity)?.setChatRefreshEnabled(detail !is Detail.Thread)
+
+        (activity as? MainActivity)?.setChatRefreshEnabled(d !is Detail.Thread)
         lockBottomNav()
     }
 

@@ -10,8 +10,8 @@ android {
         applicationId = "com.marinov.openfei"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20261217
-        versionName = "11.20261217"
+        versionCode = 20261218
+        versionName = "11.20261218"
 
         // ★ Mantém só os idiomas realmente usados (o app é pt-BR; "en" é o
         // fallback das libs). Corta dezenas de traduções inúteis do APK.
